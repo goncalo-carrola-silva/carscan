@@ -1,5 +1,5 @@
 import { BRANDS, MODELS, BY_KEY, RARITY, norm } from './catalog.js';
-import { findModel, guesses, doubt, rarityOf, toCards, keyOf } from './match.js';
+import { findModel, guesses, doubt, rarityOf, toCards, keyOf, share } from './match.js';
 import { all, put, del, wipe, conf, exportAll, importAll } from './db.js';
 import { identify, details, listModels, DEFAULT_MODEL } from './ai.js';
 import { warmUp, findFaces, hide } from './blur.js';
@@ -47,6 +47,7 @@ const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</s
 const BACK = ic('<path d="M15 5l-7 7 7 7"/>'), CAM = ic('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.4"/>'), GRID = ic('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), GEAR = ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>');
 const back = (h) => `<a class="ico" href="#${h}" aria-label="Back">${BACK}</a>`;
 const top = (t, from = '', n = '', extra = '') => `<header class="head"><div class="bar">${back(from)}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><div class="t"><h1>${esc(t)}</h1>${n ? `<div class="n">${n}</div>` : ''}</div>${extra}</header>`;
+const tally = (n, t) => `${share(n, t)}<small>${n}/${t}</small>`;
 const dock = `<div class="dock"><a class="btn catch big" href="#scan">${CAM}Catch a car</a></div>`;
 
 /* ---------- O stand ---------- */
@@ -85,7 +86,7 @@ function home() {
     <a class="btn catch big" href="#scan">${CAM}Catch a car</a>
     <nav class="spots" aria-label="Features">${
     spot('stand', 'Showroom', cards.length ? many(cards.length, 'car', 'cars') : 'Still empty', last.length ? `<div class="fan">${last.map((c) => `<img src="${small(face(c))}" alt="">`).reverse().join('')}</div>` : shape('c', 'silh'))}${
-    spot('parque', 'Car park', `${park_} of ${MODELS.length} models`, `<div class="lots">${BRANDS.map((b, i) => `<i${i < brands ? ' class="on"' : ''}></i>`).join('')}</div>`)}${
+    spot('parque', 'Car park', `${park_} of ${MODELS.length}, ${share(park_, MODELS.length)}`, `<div class="lots">${BRANDS.map((b, i) => `<i${i < brands ? ' class="on"' : ''}></i>`).join('')}</div>`)}${
     spot('jogo', 'Missions', `${done} of ${game.missions.length} this week`, `<div class="mini">${game.missions.map((m) => `<i style="--v:${pct(m.n, m.goal)}"></i>`).join('')}</div>`)}${
     spot('conquistas', 'Achievements', `${won} of ${game.awards.length}`, wheel(won, won ? 't2' : 't1'))}</nav>
     <a class="quest" href="#${to}"><span>${esc(text)}</span><b>${side}</b></a></section>`;
@@ -131,7 +132,7 @@ function rarityPage(arg) {
   const r = +arg; if (!RARITY[r]) return go('parque');
   const list = ofRarity(r), since = (c) => Math.min(...c.finds.map((f) => f.at));
   const got = [...list.filter((x) => x.c).map((x) => x.c), ...cards.filter((c) => !c.cat && c.rarity === r)].map((c) => ({ c, at: since(c) })).sort((x, y) => x.at - y.at), left = list.filter((x) => !x.c);
-  view.innerHTML = top(RARITY[r], 'parque', `${list.length - left.length}/${list.length}`) + `<div class="body k${r}"><h2 style="margin-top:0">Caught</h2>${got.length ? `<p class="mut">By date of the first catch, oldest first.</p><div class="rows">${got.map(({ c, at }) => `<a href="${link(c)}"><img src="${small(face(c))}" alt="" loading="lazy" decoding="async"><span><b>${esc(full(makeOf(c), nameOf(c)))}</b><small>${date(at)}${c.cat ? '' : ', off the list'}</small></span>${STAR.replace('"star"', '"star on"')}</a>`).join('')}</div>` : '<p class="mut">None yet. The first one goes here.</p>'}
+  view.innerHTML = top(RARITY[r], 'parque', tally(list.length - left.length, list.length)) + `<div class="body k${r}"><h2 style="margin-top:0">Caught</h2>${got.length ? `<p class="mut">By date of the first catch, oldest first.</p><div class="rows">${got.map(({ c, at }) => `<a href="${link(c)}"><img src="${small(face(c))}" alt="" loading="lazy" decoding="async"><span><b>${esc(full(makeOf(c), nameOf(c)))}</b><small>${date(at)}${c.cat ? '' : ', off the list'}</small></span>${STAR.replace('"star"', '"star on"')}</a>`).join('')}</div>` : '<p class="mut">None yet. The first one goes here.</p>'}
     ${left.length ? `<h2>Still to find <small>${left.length}</small></h2><div class="rows miss">${left.map(({ m }) => `<a href="#piso/${encodeURIComponent(m.key.split('|')[0])}"><span class="im">${shape(m.shape)}</span><span><b>${esc(full(m.make, m.name))}</b></span></a>`).join('')}</div>` : ''}</div>${dock}`;
 }
 function park() {
@@ -139,9 +140,9 @@ function park() {
   const rows = BRANDS.map((b, i) => ({ b, no: i + 1, n: b.models.filter((m) => has.has(m.key)).length }));
   // Abre na última folha vista; da primeira vez, numa marca que já tenha carros
   const open_ = BRANDS.find((b) => b.id === conf.get('page'))?.id || (rows.find((r) => r.n) || rows[0]).b.id;
-  view.innerHTML = top('Car park', '', `${has.size}/${MODELS.length}`, `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = ofRarity(r), n = t.filter((x) => x.c).length; return `<a class="rr" href="#raridade/${r}" aria-label="${RARITY[r]}, ${n} of ${t.length}. See the list"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span>${BACK}</a>`; }).join('')}</div>`) +
+  view.innerHTML = top('Car park', '', tally(has.size, MODELS.length), `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = ofRarity(r), n = t.filter((x) => x.c).length; return `<a class="rr" href="#raridade/${r}" aria-label="${RARITY[r]}, ${n} of ${t.length}, ${share(n, t.length)}. See the list"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span><span>${share(n, t.length)}</span>${BACK}</a>`; }).join('')}</div>`) +
     `<div class="body"><a class="btn y" style="margin-bottom:18px" href="#piso/${encodeURIComponent(open_)}">Open the album</a><div class="seg"><button data-s="mine" aria-pressed="${only}">With cars (${rows.filter((r) => r.n).length})</button><button data-s="all" aria-pressed="${!only}">All floors</button></div>` +
-    rows.filter((r) => !only || r.n).map(({ b, no, n }) => `<a class="floor-row" href="#piso/${encodeURIComponent(b.id)}"><span class="no">${no}</span><b>${esc(b.make)}</b><span class="q">${n}/${b.models.length}</span><div class="lots" aria-hidden="true">${b.models.map((m) => `<i${has.has(m.key) ? ' class="on"' : ''}></i>`).join('')}</div></a>`).join('') +
+    rows.filter((r) => !only || r.n).map(({ b, no, n }) => `<a class="floor-row" href="#piso/${encodeURIComponent(b.id)}"><span class="no">${no}</span><b>${esc(b.make)}</b><span class="q">${n}/${b.models.length}<b>${share(n, b.models.length)}</b></span><div class="lots" aria-hidden="true">${b.models.map((m) => `<i${has.has(m.key) ? ' class="on"' : ''}></i>`).join('')}</div></a>`).join('') +
     (extra.length ? `<h2>Off the list</h2><p class="mut">Special finds with no reserved spot.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
   view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
@@ -175,7 +176,7 @@ function leaf(bid) {
   const n = b.models.filter((m) => map.has(m.key)).length, rs = [1, 2, 3, 4, 5].filter((r) => slots.some((s) => s.r === r));
   const inner = (s) => `<span class="im">${s.c ? `<img src="${small(face(s.c))}" alt="" loading="lazy" decoding="async" draggable="false">` : shape(s.shape)}</span>${STAR}<b>${esc(s.name)}</b>`;
   view.innerHTML = `<section class="album"><div class="bar">${back('parque')}<button class="jump" id="jump" aria-haspopup="dialog" aria-label="Page ${k + 1} of ${BRANDS.length}. Go to a brand">Page ${k + 1} of ${BRANDS.length}${BACK}</button><span class="sp"></span><a class="ico" href="#scan" aria-label="Catch a car">${CAM}</a></div>
-    <div class="leaf ${flip}"><div class="t"><h1>${esc(b.make)}</h1><div class="n" aria-label="${n} of ${b.models.length} caught">${n}/${b.models.length}</div></div>
+    <div class="leaf ${flip}"><div class="t"><h1>${esc(b.make)}</h1><div class="n" aria-label="${n} of ${b.models.length} caught, ${share(n, b.models.length)}">${tally(n, b.models.length)}</div></div>
     <ul class="key" aria-label="Frame colours">${rs.map((r) => `<li class="k${r}"><i></i>${RARITY[r]}</li>`).join('')}</ul>
     <div class="stickers">${slots.map((s) => s.c ? `<a class="stk has k${s.r}" href="${link(s.c)}" draggable="false" aria-label="${esc(s.name)}, ${RARITY[s.r]}, caught">${inner(s)}</a>` : `<div class="stk k${s.r}" role="img" aria-label="${esc(s.name)}, ${RARITY[s.r]}, not caught yet">${inner(s)}</div>`).join('')}</div></div></section>
     <div class="dock turn"><button class="btn" id="pv"${prev ? ` aria-label="Previous page: ${esc(prev.make)}"` : ' disabled'}>${prev ? `${BACK}<span>${esc(prev.make)}</span>` : 'First page'}</button><button class="btn fwd" id="nx"${next ? ` aria-label="Next page: ${esc(next.make)}"` : ' disabled'}>${next ? `<span>${esc(next.make)}</span>${BACK}` : 'Last page'}</button></div>`;

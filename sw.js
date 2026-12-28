@@ -1,5 +1,5 @@
 // Guarda a app no telemóvel para abrir sem internet. Muda VERSION a cada publicação.
-const VERSION = 'v12', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
+const VERSION = 'v13', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/catalog.js', 'js/match.js', 'js/game.js', 'js/db.js', 'js/profile.js', 'js/ai.js', 'js/blur.js', 'js/detect.worker.js',
   'fonts/archivo.woff2', 'icons/icon-192.png'];
 addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));

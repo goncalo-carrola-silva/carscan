@@ -99,3 +99,6 @@ export function toCards(finds, now) {
   }
   return [...map.values()];
 }
+
+// Percentagem completa: nunca mostra 0% com carros apanhados nem 100% antes de estar cheio
+export const share = (n, total) => { if (!n || !total) return '0%'; if (n >= total) return '100%'; const v = n / total * 100; return (v < 10 ? Math.max(0.1, Math.floor(v * 10 + 1e-9) / 10) : Math.floor(v + 1e-9)) + '%'; };

@@ -49,3 +49,8 @@ test('clássicos são pelo menos raros e a carta fica com a raridade mais alta',
   assert.equal(cards.length, 1); assert.equal(cards[0].rarity, 3); assert.equal(cards[0].classic, true); assert.deepEqual(cards[0].versions, ['GTI']);
   assert.equal(rarityOf({ key: 'x|y', yearTo: 2020, aiRarity: 1 }, 2026), 2);
 });
+
+import { share } from '../js/match.js';
+test('completion: never 0% with cars nor 100% before it is full', () => {
+  assert.deepEqual([[0, 10], [6, 902], [1, 1500], [1, 10], [2, 29], [901, 902], [10, 10], [0, 0], [29, 100]].map(([a, b]) => share(a, b)), ['0%', '0.6%', '0.1%', '10%', '6.8%', '99%', '100%', '0%', '29%']);
+});

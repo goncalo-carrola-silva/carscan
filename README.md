@@ -1,4 +1,4 @@
-# CarScan
+# Sunset Garage
 
 A personal app to photograph cars on the street and park them in your own showroom.
 It installs on Android from Chrome and needs no server.

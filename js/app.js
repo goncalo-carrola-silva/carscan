@@ -60,7 +60,7 @@ function fit(h) {
   else { h.classList.add('two-l'); let z = 72; do h.style.fontSize = z + 'px'; while (h.scrollWidth > box + 6 && (z -= 4) > 34); }
 }
 // O horizonte acompanha o carro, seja qual for a altura do ecrã
-const horizon = (st) => { const c = $('.car', st); if (c) st.style.setProperty('--hz', c.offsetTop + c.offsetHeight * 0.8 + 'px'); };
+const horizon = (st) => { const c = $('.car', st), b = st.matches('.home') && $('.btn', st); if (b) st.style.setProperty('--hz', b.offsetTop + 12 + $('.floor', st).offsetHeight + 'px'); if (c) st.style.setProperty('--hz', c.offsetTop + c.offsetHeight * 0.8 + 'px'); };
 const span = (a, b, u = '') => (a ? u + (a === b ? eur(a) : `${eur(a)}–${eur(b)}`) : '')
 // A IA responde em cavalos métricos (cv); em inglês mostra-se em hp
 const hp = (cv) => Math.round(cv * 0.98632);
@@ -82,7 +82,7 @@ function home() {
   const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, park_ = cards.filter((c) => c.cat).length, done = game.missions.filter((m) => m.done).length, won = game.awards.filter((a) => a.done).length;
   const last = [...cards].sort((a, b) => b.last - a.last).slice(0, 3);
   const spot = (href, title, sub, art) => `<a class="spot" href="#${href}"><div class="art">${art}</div><b>${title}</b><span>${sub}</span></a>`;
-  view.innerHTML = `<section class="stage home">${BG}<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><h1 class="name">CarScan</h1>
+  view.innerHTML = `<section class="stage home">${BG}<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><h1 class="name">Sunset <span>Garage</span></h1>
     <a class="btn catch big" href="#scan">${CAM}Catch a car</a>
     <nav class="spots" aria-label="Features">${
     spot('stand', 'Showroom', cards.length ? many(cards.length, 'car', 'cars') : 'Still empty', last.length ? `<div class="fan">${last.map((c) => `<img src="${small(face(c))}" alt="">`).reverse().join('')}</div>` : shape('c', 'silh'))}${
@@ -90,7 +90,7 @@ function home() {
     spot('jogo', 'Missions', `${done} of ${game.missions.length} this week`, `<div class="mini">${game.missions.map((m) => `<i style="--v:${pct(m.n, m.goal)}"></i>`).join('')}</div>`)}${
     spot('conquistas', 'Achievements', `${won} of ${game.awards.length}`, wheel(won, won ? 't2' : 't1'))}</nav>
     <a class="quest" href="#${to}"><span>${esc(text)}</span><b>${side}</b></a></section>`;
-  const st = $('.stage'); st.style.setProperty('--hz', '50%');
+  const st = $('.stage'); horizon(st); document.fonts?.ready.then(() => { if (st.isConnected) horizon(st); });
 }
 
 let current = '';
@@ -225,7 +225,7 @@ async function scan() {
     btn.disabled = false;
   } catch (e) {
     if (me !== turn) return;
-    txt.textContent = e.name === 'NotAllowedError' ? 'CarScan can’t use the camera. Allow it in Chrome’s site permissions, then come back.' : e.name === 'NotFoundError' ? 'No camera found.' : 'The camera didn’t open. Close other apps that may be using it and try again.';
+    txt.textContent = e.name === 'NotAllowedError' ? 'Sunset Garage can’t use the camera. Allow it in Chrome’s site permissions, then come back.' : e.name === 'NotFoundError' ? 'No camera found.' : 'The camera didn’t open. Close other apps that may be using it and try again.';
     return;
   }
   btn.onclick = () => {
@@ -526,7 +526,7 @@ function settings() {
     const btn = e.target; btn.disabled = true;
     try {
       const blob = await exportAll((i, n) => { btn.textContent = `Preparing ${i} of ${n}…`; }, getProfile()), d = new Date(), u = URL.createObjectURL(blob);
-      Object.assign(document.createElement('a'), { href: u, download: `carscan-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json` }).click();
+      Object.assign(document.createElement('a'), { href: u, download: `sunset-garage-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json` }).click();
       setTimeout(() => URL.revokeObjectURL(u), 60000); conf.set('backup', String(Date.now())); toast('Backup saved to Downloads.');
     } catch { toast('The backup couldn’t be created.'); }
     btn.disabled = false; btn.textContent = 'Save backup';
@@ -553,7 +553,7 @@ function route() {
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }
 addEventListener('hashchange', route);
-addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length) fit(n); horizon(s); } });
+addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length && !s.matches('.home')) fit(n); horizon(s); } });
 document.addEventListener('visibilitychange', () => { if (location.hash !== '#scan') return; if (document.hidden) { if (stream) { stopCam(); view.dataset.paused = 1; } } else if (view.dataset.paused) { delete view.dataset.paused; route(); } });
 try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>The showroom won’t open</h2><p>Chrome is blocking storage for this site. Leave incognito mode or free up some space, then open the app again.</p></div>'; }
 const start = () => setTimeout(async () => {

@@ -50,8 +50,8 @@ export async function importAll(file) {
   let buf = '', head = false, profile = null, n = 0, bad = 0;
   const line = async (l) => {
     if (!l.trim()) return;
-    let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('This file isn’t a CarScan backup.'); bad++; return; }
-    if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a CarScan backup.'); head = true; profile = x.profile || null; return; }
+    let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('This file isn’t a Sunset Garage backup.'); bad++; return; }
+    if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a Sunset Garage backup.'); head = true; profile = x.profile || null; return; }
     const photo = toBlob(x.photo);
     if (!photo || !text(x.id)) { bad++; return; }
     if (x.store === 'pending') { await put('pending', { id: text(x.id), at: num(x.at), photo }); return; }

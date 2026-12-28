@@ -144,3 +144,6 @@ h1,h2,h3,.name,.spot b,.floor-row b,.pick b{word-spacing:.09em}
 ::placeholder{color:var(--mut);opacity:.85}
 .head .n,.leaf .n{text-align:right}.head .n small,.leaf .n small{display:block;font-size:17px;font-weight:600;font-stretch:88%;color:var(--mut);line-height:1.2}
 .floor-row .q{display:flex;align-items:baseline;gap:10px;font-size:15px;font-weight:500;color:var(--mut)}.floor-row .q b{font-size:20px;font-weight:800;font-stretch:80%;color:var(--ink);min-width:48px;text-align:right}
+/* título em duas linhas; numa só nos ecrãs baixos */
+.home .name{font-size:min(25vw,108px);line-height:.86;white-space:normal;margin:8px 0 2px -3px;padding-bottom:.2em}.home .name span{display:block}
+@media(max-height:700px){.home .name{font-size:min(16.5vw,76px);line-height:1;white-space:nowrap;margin:2px 0 4px -2px;padding-bottom:.08em}.home .name span{display:inline}}

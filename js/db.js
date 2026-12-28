@@ -12,8 +12,16 @@ const tx = async (store, mode, fn) => {
     t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error || new Error('Couldn’t save'));
   });
 };
-export const all = (s) => tx(s, 'readonly', (o) => o.getAll());
-export const put = (s, v) => tx(s, 'readwrite', (o) => o.put(v));
+// O Safari às vezes recusa guardar Blobs: nesse caso guarda os bytes e volta a montá-los ao ler
+let bytes = false;
+const IMGS = ['photo', 'thumb'];
+const revive = (v) => { for (const k of IMGS) if (v[k]?.buf) v[k] = new Blob([v[k].buf], { type: v[k].type }); return v; };
+const pack = async (v) => { const o = { ...v }; for (const k of IMGS) if (o[k] instanceof Blob) o[k] = { type: o[k].type, buf: await o[k].arrayBuffer() }; return o; };
+export const all = async (s) => (await tx(s, 'readonly', (o) => o.getAll())).map(revive);
+export const put = async (s, v) => {
+  if (!bytes) try { return await tx(s, 'readwrite', (o) => o.put(v)); } catch (e) { if (e?.name === 'QuotaExceededError') throw e; }
+  const r = await pack(v).then((x) => tx(s, 'readwrite', (o) => o.put(x))); bytes = true; return r;
+};
 export const del = (s, id) => tx(s, 'readwrite', (o) => o.delete(id));
 export const wipe = async () => { await tx('finds', 'readwrite', (o) => o.clear()); await tx('pending', 'readwrite', (o) => o.clear()); };
 

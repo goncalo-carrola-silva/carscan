@@ -1,5 +1,6 @@
 // Vários detetores em paralelo, conforme os núcleos do telemóvel
-const SIZE = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
+// No iPhone usa no máximo dois, porque uma página tem menos memória
+const SIZE = Math.min(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 2 : 3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
 const pool = []; let n = 0;
 function spawn() {
   const w = { worker: new Worker(new URL('./detect.worker.js', import.meta.url), { type: 'module' }), jobs: new Map() };
@@ -21,7 +22,10 @@ export async function findFaces(canvas) {
   const W = canvas.width, H = canvas.height, s = Math.round(Math.max(W, H) * 0.55), at = (L) => (L <= s ? [0] : [0, L - s]);
   const tiles = [[0, 0, W, H], ...at(H).flatMap((y) => at(W).map((x) => [x, y, Math.min(s, W), Math.min(s, H)]))], out = [];
   await Promise.all(tiles.map(async ([x, y, w, h], i) => {
-    const k = 640 / Math.max(w, h), bmp = await createImageBitmap(canvas, x, y, w, h, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'medium' });
+    const k = 640 / Math.max(w, h), tile = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) }), tg = tile.getContext('2d');
+    // Reduz num canvas: há versões do Safari que ignoram as opções de tamanho do createImageBitmap
+    tg.imageSmoothingQuality = 'medium'; tg.drawImage(canvas, x, y, w, h, 0, 0, tile.width, tile.height);
+    const bmp = await createImageBitmap(tile);
     for (const [a, b, c, d] of await post(pool[i % pool.length], bmp, 60000)) out.push({ x: a / k + x, y: b / k + y, w: c / k, h: d / k });
   }));
   // Junta caixas sobrepostas e dá-lhes uma margem

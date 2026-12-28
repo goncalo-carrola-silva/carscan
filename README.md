@@ -1,7 +1,7 @@
 # Sunset Garage
 
 A personal app to photograph cars on the street and park them in your own showroom.
-It installs on Android from Chrome and needs no server.
+It installs on Android and iPhone from the browser and needs no server.
 
 ## What it does
 
@@ -21,6 +21,15 @@ It installs on Android from Chrome and needs no server.
 - Cars 30 years old or more are classics and at least Rare.
 - A card keeps the highest rarity you have caught.
 - A second opinion is only suggested below 90% confidence, but you can always ask for one.
+
+## Install
+
+Open the app's address and follow the welcome guide.
+
+- **Android**: in Chrome, menu, *Add to Home screen* or *Install app*.
+- **iPhone** (iOS 16.4 or later): in Safari, *Share*, *Add to Home Screen*. Do this before adding the key, because the Home Screen app keeps its own data.
+
+Each person uses their own Gemini key. *Settings > Check this phone* tests the camera, storage, face detector and sharing.
 
 ## Data and key
 

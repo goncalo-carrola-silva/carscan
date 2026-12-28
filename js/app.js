@@ -15,6 +15,8 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 const link = (c) => '#carro/' + encodeURIComponent(c.key);
 const full = (make, model) => ((' ' + norm(model) + ' ').includes(' ' + norm(make) + ' ') ? model : `${make} ${model}`);
 const nameOf = (c) => c.cat?.name || c.model, makeOf = (c) => c.cat?.make || c.make;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let finds = [], pending = [], cards = [], game = play([]);
 const refresh = async () => { [finds, pending] = await Promise.all([all('finds'), all('pending')]); finds.sort((a, b) => b.at - a.at); pending.sort((a, b) => b.at - a.at); cards = toCards(finds); game = play(finds); };
 let tt; const toast = (t) => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 4500); };
@@ -27,8 +29,9 @@ const src = (f) => urlOf(f.id, f.photo);
 // Miniaturas para as listas: abrir dezenas de fotos inteiras deixava a app lenta
 const small = (f) => (f.thumb ? urlOf(f.id + ':t', f.thumb) : src(f));
 async function shrink(blob, w = 360) {
-  const b = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }), c = Object.assign(document.createElement('canvas'), { width: b.width, height: b.height });
-  c.getContext('2d').drawImage(b, 0, 0); b.close();
+  const b = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }).catch(() => createImageBitmap(blob)), k = Math.min(1, w / b.width);
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(b.width * k), height: Math.round(b.height * k) });
+  c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close();
   return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
 }
 const forget = (i) => { for (const k of [i, i + ':t']) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k).url); urls.delete(k); } };
@@ -225,7 +228,7 @@ async function scan() {
     btn.disabled = false;
   } catch (e) {
     if (me !== turn) return;
-    txt.textContent = e.name === 'NotAllowedError' ? 'Sunset Garage can’t use the camera. Allow it in Chrome’s site permissions, then come back.' : e.name === 'NotFoundError' ? 'No camera found.' : 'The camera didn’t open. Close other apps that may be using it and try again.';
+    txt.textContent = e.name === 'NotAllowedError' ? (IOS ? 'Sunset Garage can’t use the camera. Close the app, open it again and tap Allow when it asks.' : 'Sunset Garage can’t use the camera. Allow it in Chrome’s site permissions, then come back.') : e.name === 'NotFoundError' ? 'No camera found.' : 'The camera didn’t open. Close other apps that may be using it and try again.';
     return;
   }
   btn.onclick = () => {
@@ -304,7 +307,7 @@ function sheet(p, make, model) {
 }
 async function second(f) {
   const file = new File([f.photo], 'car.jpg', { type: 'image/jpeg' });
-  toast('In the menu, choose the Google app or Lens.');
+  toast(IOS ? 'Choose the Google app in the menu, or save the image and open it in Google Lens.' : 'In the menu, choose the Google app or Lens.');
   try { if (!navigator.canShare?.({ files: [file] })) throw 0; await navigator.share({ files: [file] }); }
   catch (e) { if (e?.name === 'AbortError') return; Object.assign(document.createElement('a'), { href: src(f), download: 'car.jpg' }).click(); toast('Photo saved to Downloads. Open it in Google Lens.'); }
 }
@@ -502,12 +505,21 @@ function editProfile() {
 
 /* ---------- Definições ---------- */
 const speed = () => { try { const p = JSON.parse(conf.get('perf')), n = (v) => (v / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' s'; return `<h2>Last scan speed</h2><p>Hiding faces: ${n(p.faces)}<br>AI answer: ${n(p.ai)}${p.all ? `<br><b>Total: ${n(p.all)}</b>` : ''}</p>`; } catch { return ''; } };
+async function saveKey(k) {
+  const ms = await listModels(k); if (!ms.length) throw new Error('The key works, but no Flash models are available.');
+  const pick = ms.includes(conf.get('model')) ? conf.get('model') : ms.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ms[0];
+  conf.set('key', k); conf.set('model', pick);
+  return { ms, pick };
+}
+let backupFile = null;
 function settings() {
+  backupFile = null;
   const key = conf.get('key'), model = conf.get('model') || DEFAULT_MODEL, b = +conf.get('backup');
   view.innerHTML = top('Settings', '') +
     `<div class="body" style="padding-bottom:32px"><h2 style="margin-top:0">Gemini key</h2><p>Create a free key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, with no card attached. It stays on this phone and is never included in the backup.</p><label>Key<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>AI model<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="btn y">Check and save</button>
     <h2>Backup</h2><p>Your showroom lives only on this phone. Save a copy now and then, for example in Google Drive.</p><p class="mut">${b ? 'Last backup: ' + date(b) : 'No backup yet.'}</p><div class="stack"><button id="exp" class="btn k"${finds.length + pending.length ? '' : ' disabled'}>Save backup</button><button id="imp" class="btn">Restore from a backup</button><input id="file" type="file" hidden></div>
     <h2>Privacy</h2><p>Faces are hidden on your phone, before the photo is saved or sent. Number plates stay visible. The photo goes to Google, which may use it to improve its products on the free plan.</p><label style="display:flex;align-items:center;gap:12px;font-size:17px;color:inherit"><input id="rev" type="checkbox" style="width:26px;min-height:26px;flex:none"${conf.get('review') ? ' checked' : ''}>Review each photo before sending it (slower)</label><p id="det" class="mut">Checking the face detector…</p>${speed()}
+    <h2>Help</h2><div class="stack"><a class="btn" href="#welcome">Open the welcome guide</a><a class="btn" href="#check">Check this phone</a></div>
     <h2>Delete</h2><button id="wipe" class="btn danger">Delete all cars</button></div>`;
   $('#rev').onchange = (e) => conf.set('review', e.target.checked ? '1' : '');
   $('#model').onchange = (e) => conf.set('model', e.target.value);
@@ -515,9 +527,7 @@ function settings() {
     const k = $('#key').value.trim(), btn = e.target; if (!k) { conf.set('key', ''); return toast('Key removed.'); }
     btn.disabled = true; btn.textContent = 'Checking…';
     try {
-      const ms = await listModels(k); if (!ms.length) throw new Error('The key works, but no Flash models are available.');
-      const pick = ms.includes(conf.get('model')) ? conf.get('model') : ms.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ms[0];
-      conf.set('key', k); conf.set('model', pick); toast('Key saved. You’re all set.');
+      const { ms, pick } = await saveKey(k); toast('Key saved. You’re all set.');
       if ($('#model')) { $('#model').innerHTML = ms.map((m) => `<option>${esc(m)}</option>`).join(''); $('#model').value = pick; }
     } catch (x) { toast(x.message); }
     btn.disabled = false; btn.textContent = 'Check and save';
@@ -525,10 +535,27 @@ function settings() {
   $('#exp').onclick = async (e) => {
     const btn = e.target; btn.disabled = true;
     try {
-      const blob = await exportAll((i, n) => { btn.textContent = `Preparing ${i} of ${n}…`; }, getProfile()), d = new Date(), u = URL.createObjectURL(blob);
-      Object.assign(document.createElement('a'), { href: u, download: `sunset-garage-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json` }).click();
-      setTimeout(() => URL.revokeObjectURL(u), 60000); conf.set('backup', String(Date.now())); toast('Backup saved to Downloads.');
-    } catch { toast('The backup couldn’t be created.'); }
+      if (!backupFile) {
+        const blob = await exportAll((i, n) => { btn.textContent = `Preparing ${i} of ${n}…`; }, getProfile()), d = new Date();
+        backupFile = new File([blob], `sunset-garage-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, { type: 'application/json' });
+      }
+      const f = backupFile;
+      // Na app do ecrã principal do iPhone, transferir um ficheiro pode prender o ecrã; o menu de partilha guarda-o em Ficheiros
+      if (IOS && navigator.canShare?.({ files: [f] })) {
+        try { await navigator.share({ files: [f] }); } catch (x) {
+          btn.disabled = false;
+          // A preparação demorou e o iPhone já não aceita o toque: pede outro
+          if (x.name === 'NotAllowedError') { btn.textContent = 'Ready. Tap to save the file'; return; }
+          if (x.name !== 'AbortError') throw x;
+          backupFile = null; btn.textContent = 'Save backup'; return toast('The backup wasn’t saved.');
+        }
+        toast('Backup ready. Check that the file is where you saved it.');
+      } else {
+        const u = URL.createObjectURL(f); Object.assign(document.createElement('a'), { href: u, download: f.name }).click();
+        setTimeout(() => URL.revokeObjectURL(u), 60000); toast('Backup saved to Downloads.');
+      }
+      backupFile = null; conf.set('backup', String(Date.now()));
+    } catch { backupFile = null; toast('The backup couldn’t be created.'); }
     btn.disabled = false; btn.textContent = 'Save backup';
   };
   $('#imp').onclick = () => $('#file').click();
@@ -544,18 +571,97 @@ function settings() {
   warmUp().then(() => 'Face detector ready, even offline.', () => 'The face detector isn’t downloaded yet. Go online and come back here.').then((t) => { if ($('#det')) $('#det').textContent = t; });
 }
 
+/* ---------- Guia de boas-vindas ---------- */
+let installer = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; if (location.hash === '#welcome/install') route(); });
+addEventListener('appinstalled', () => { installer = null; });
+const isNew = () => !conf.get('welcomed') && !conf.get('key') && !finds.length && !pending.length;
+const SHARE = ic('<path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>');
+const steps = (list) => `<ol class="steps">${list.map((t) => `<li><span>${t}</span></li>`).join('')}</ol>`;
+function welcome(arg) {
+  document.body.classList.add('on-stage');
+  const pages = ['hello', ...(installed() ? [] : ['install']), 'privacy', 'key'], at = Math.max(0, pages.indexOf(arg)), page = pages[at], next = pages[at + 1];
+  // Se sair a meio (por exemplo, para criar a chave), volta ao mesmo passo
+  if (isNew()) conf.set('step', page);
+  const P = {
+    hello: ['Welcome to Sunset Garage', `<p>Catch real cars on the street and build your own collection.</p><div class="wart">${shape('c', 'silh')}</div>${steps(['<b>Take a photo</b> of a car you like.', '<b>The AI tells you</b> the model, year, price range and rarity.', `<b>It’s yours.</b> Earn points and fill an album of ${MODELS.length} models.`])}`, 'Get started'],
+    install: ['Put it on your Home Screen', IOS
+      ? `<p><b>Do this first.</b> On iPhone, the Home Screen app keeps its own cars and key, separate from the browser.</p>${steps([`Open this page in <b>Safari</b> and tap <b>Share</b> <span class="gl">${SHARE}</span>. If you don’t see it, tap <b>⋯</b> first.`, 'Choose <b>Add to Home Screen</b>, then <b>Add</b>.', 'Open <b>Sunset</b> from the Home Screen and continue there.'])}`
+      : `<p>It opens full screen, like any other app, and works offline.</p>${installer ? '<button class="btn catch big" id="inst">Install Sunset Garage</button>' : steps(['Open this page in <b>Chrome</b> and tap the menu <b>⋮</b>.', 'Choose <b>Add to Home screen</b> or <b>Install app</b>.', 'Open <b>Sunset</b> from the Home screen.'])}`, IOS ? 'Continue in the browser' : 'Next'],
+    privacy: ['What happens to your photos', '<ul class="facts-l"><li><b>Faces are hidden on your phone</b> before a photo is saved or sent. The detector can miss one, so avoid photographing people.</li><li><b>Number plates stay visible.</b></li><li><b>Each photo goes to Google</b> to identify the car. With a free key, Google may use it to improve its products.</li><li><b>Your collection lives only on this phone.</b> Nobody else sees it. Save a backup now and then, in Settings.</li></ul>', 'I understand'],
+    key: ['Get your free key', `<p>The AI needs a key from Google. Everyone uses their own, so don’t share yours.</p>${steps(['Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> and sign in with your Google account. You must be 18 or older.', 'Accept the terms if it asks.', 'Tap <b>Create API key</b>, or use the one already there, and copy it.', 'Come back here and paste it.'])}<form id="kf"><label>Your key<input id="wk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(conf.get('key'))}"></label><p class="mut">You don’t need to add a card. The key stays on this phone.</p></form>`, 'Check and save'] };
+  const [title, body, label] = P[page], main = !(page === 'install' && (IOS || installer));
+  view.innerHTML = `<section class="wel"><div class="bar">${at ? `<a class="ico" href="#welcome/${pages[at - 1]}" aria-label="Back">${BACK}</a>` : ''}<div class="dots" role="img" aria-label="Step ${at + 1} of ${pages.length}">${pages.map((_, i) => `<i${i <= at ? ' class="on"' : ''}></i>`).join('')}</div></div><h1>${title}</h1><div class="wb">${body}</div><div class="wf"><button id="go" class="btn big${main ? ' y' : ''}">${label}</button>${page === 'key' ? '<button id="later" class="btn quiet">Add it later</button>' : ''}</div></section>`;
+  if ($('#inst')) $('#inst').onclick = async () => { const p = installer; installer = null; try { await p.prompt(); await p.userChoice; } catch { /* ficam as instruções */ } if (location.hash === '#welcome/install') route(); };
+  if (page !== 'key') { $('#go').onclick = () => go('welcome/' + next); return; }
+  const done = () => { conf.set('welcomed', '1'); conf.set('step', ''); location.replace(getProfile() ? '#' : '#perfil'); };
+  $('#later').onclick = done;
+  const check = async () => {
+    const k = $('#wk').value.trim(), b = $('#go'), me = turn; if (!k) { toast('Paste your key first.'); return $('#wk').focus(); }
+    b.disabled = true; b.textContent = 'Checking…';
+    try { await saveKey(k); if (me !== turn) return; toast('Key saved. You’re all set.'); return done(); } catch (x) { toast(x.message); }
+    b.disabled = false; b.textContent = label;
+  };
+  $('#go').onclick = check; $('#kf').onsubmit = (e) => { e.preventDefault(); check(); };
+}
+
+/* ---------- Verificação do telemóvel ---------- */
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Took too long')), ms))]);
+const blank = (w, h) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'); g.fillStyle = '#888'; g.fillRect(0, 0, w, h); return c; };
+const TESTS = [
+  ['Opened from the Home Screen', async () => (installed() ? 'Yes' : { note: 'No, it’s open in the browser' })],
+  ['Saving photos', async () => {
+    const photo = await new Promise((r) => blank(640, 480).toBlob(r, 'image/jpeg', 0.8)); if (photo?.type !== 'image/jpeg') throw new Error('Can’t create a JPEG');
+    try {
+      await put('pending', { id: '~check', at: 0, photo }); const got = (await all('pending')).find((x) => x.id === '~check');
+      if ((await got.photo.arrayBuffer()).byteLength !== photo.size) throw new Error('The photo came back different');
+      if (!(await shrink(got.photo, 120))?.size) throw new Error('Can’t create thumbnails');
+    } finally { await del('pending', '~check').catch(() => {}); }
+    return 'Works';
+  }],
+  ['Camera', async () => {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Not available here');
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }), v = s.getVideoTracks()[0].getSettings();
+    s.getTracks().forEach((t) => t.stop()); return `${v.width} × ${v.height}`;
+  }],
+  ['Face detector', async () => { const c = blank(1280, 960); await warmUp(); const t = performance.now(); await findFaces(c); hide(c.getContext('2d'), { x: 10, y: 10, w: 200, h: 200 }); return `Runs in ${((performance.now() - t) / 1000).toFixed(1)} s`; }],
+  ['Sharing photos', async () => (navigator.canShare?.({ files: [new File(['x'], 'car.jpg', { type: 'image/jpeg' })] }) ? 'Works' : { note: 'Not available. The photo is downloaded instead' })],
+  ['Offline', async () => (navigator.serviceWorker?.controller && await caches.match('index.html', { ignoreSearch: true }) ? 'Ready' : { note: 'Not yet. Close the app, open it again and repeat' })],
+  ['Gemini key', async () => { if (!conf.get('key')) return { note: 'Not added yet' }; await listModels(conf.get('key')); return 'Works'; }]];
+function checkPage() {
+  view.innerHTML = top('Check this phone', 'definicoes') + `<div class="body" style="padding-bottom:32px"><p>This tries each part of the app in a few seconds. Allow the camera when it asks.</p><button id="run" class="btn y big">Start the check</button><dl class="chk" aria-live="polite"></dl><button id="send" class="btn k" hidden>Share the result</button>
+    <h2>Then try it yourself</h2>${steps(['Photograph a car. The name appears after a few seconds.', 'Photograph someone who agrees to it. Their face must be hidden.', 'Tap <b>2nd opinion</b>. The share menu must open.', 'Open the album and swipe to turn the page.', 'Save a backup in Settings and find the file.', 'Close the app and open it again. Your cars must still be there.', 'Turn on flight mode and open the app. It must still open.'])}</div>`;
+  $('#run').onclick = async (e) => {
+    const me = turn, out = [], b = e.target, s = $('#send'); b.disabled = true; b.textContent = 'Checking…'; $('.chk').innerHTML = ''; s.hidden = true;
+    for (const [name, fn] of TESTS) {
+      let mark = 'ok', text;
+      try { const r = await within(fn(), 90000); if (typeof r === 'string') text = r; else { mark = 'note'; text = r.note; } } catch (x) { mark = 'bad'; text = (x.name && x.name !== 'Error' ? x.name + ': ' : '') + (x.message || 'Failed'); }
+      if (me !== turn) return;
+      out.push(`${{ ok: 'OK', note: 'NOTE', bad: 'PROBLEM' }[mark]} ${name}: ${text}`);
+      $('.chk').insertAdjacentHTML('beforeend', `<dt>${name}</dt><dd class="${mark}">${mark === 'bad' ? 'Problem. ' : ''}${esc(text)}</dd>`);
+    }
+    b.disabled = false; b.textContent = 'Check again';
+    const ver = (await caches.keys().catch(() => [])).find((k) => /^carscan-v\d/.test(k))?.slice(8) || '?';
+    if (me !== turn) return;
+    // O resultado nunca leva a chave
+    const report = `Sunset Garage ${ver}\n${out.join('\n')}\nScreen ${innerWidth} × ${innerHeight}\n${navigator.userAgent}`;
+    s.hidden = false; s.onclick = async () => { try { if (navigator.share) await navigator.share({ text: report }); else { await navigator.clipboard.writeText(report); toast('Result copied.'); } } catch (x) { if (x.name !== 'AbortError') toast('Couldn’t share it. Take a screenshot instead.'); } };
+  };
+}
+
 /* ---------- Navegação ---------- */
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage');
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, raridade: () => rarityPage(arg), piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
+  if (!page && isNew()) return location.replace('#welcome/' + (conf.get('step') || 'hello'));
+  ({ welcome: () => welcome(arg), check: checkPage, parque: park, caderneta: park, raridade: () => rarityPage(arg), piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }
 addEventListener('hashchange', route);
 addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length && !s.matches('.home')) fit(n); horizon(s); } });
 document.addEventListener('visibilitychange', () => { if (location.hash !== '#scan') return; if (document.hidden) { if (stream) { stopCam(); view.dataset.paused = 1; } } else if (view.dataset.paused) { delete view.dataset.paused; route(); } });
-try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>The showroom won’t open</h2><p>Chrome is blocking storage for this site. Leave incognito mode or free up some space, then open the app again.</p></div>'; }
+try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>The showroom won’t open</h2><p>The browser is blocking storage for this site. Leave private browsing or free up some space, then open the app again.</p></div>'; }
 const start = () => setTimeout(async () => {
   warmUp().catch(() => {});
   await tidy();

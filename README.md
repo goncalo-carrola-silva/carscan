@@ -1,6 +1,6 @@
 # CarScan
 
-App pessoal para fotografar carros na rua e colecioná-los numa caderneta.
+App pessoal para fotografar carros na rua e estacioná-los no teu stand.
 Instala-se no Android a partir do Chrome e não precisa de servidor.
 
 ## O que faz
@@ -8,7 +8,8 @@ Instala-se no Android a partir do Chrome e não precisa de servidor.
 - Fotografa o carro com uma moldura e tapa caras e matrículas **no telemóvel**, antes de guardar ou enviar.
 - Identifica o modelo com o Gemini. Lê a foto duas vezes e avisa quando há dúvida.
 - Guarda uma ficha com ano, preço estimado, cor, raridade e potência.
-- Mostra o progresso por marca e por raridade.
+- Recorta o carro da fotografia, no telemóvel, e mostra-o num cenário da cor da pintura.
+- Mostra o progresso num parque com um piso por marca.
 - Funciona sem internet: as fotos ficam em fila para identificar mais tarde.
 
 ## Regras do jogo
@@ -37,4 +38,5 @@ Não há compilação. Para experimentar: `python3 -m http.server` nesta pasta. 
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), em `vendor/ort`
 - Detetor de matrículas de [open-image-models](https://github.com/ankandrew/open-image-models) (MIT), em `models/plates.onnx`
 - Detetor de caras [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT), em `models/faces.onnx`
-- Tipo de letra [Barlow](https://github.com/jpt/barlow) (OFL), em `fonts`
+- Recorte do carro: modelo silueta, uma redução do [U²-Net](https://github.com/xuebinqin/U-2-Net) (Apache 2.0) distribuída pelo [rembg](https://github.com/danielgatis/rembg), em `models/cutout.onnx.gz`
+- Tipo de letra [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL), em `fonts`

@@ -1,7 +1,7 @@
 // Guarda a app no telemóvel para abrir sem internet. Muda VERSION a cada publicação.
-const VERSION = 'v1', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
+const VERSION = 'v2', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/catalog.js', 'js/match.js', 'js/db.js', 'js/ai.js', 'js/blur.js', 'js/detect.worker.js',
-  'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'icons/icon-192.png'];
+  'fonts/archivo.woff2', 'icons/icon-192.png'];
 addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('carscan-') && k !== SHELL && k !== HEAVY).map((k) => caches.delete(k)))).then(() => clients.claim())));
 addEventListener('fetch', (e) => {

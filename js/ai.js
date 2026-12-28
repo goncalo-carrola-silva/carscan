@@ -60,9 +60,8 @@ async function frame(blob, second) {
 
 // Duas leituras: a segunda, com outro enquadramento, só serve para detetar dúvidas.
 export async function identify(blob) {
-  const [a, b] = await Promise.allSettled([
-    call([data(await frame(blob)), { text: WHO + '\n' + WHAT }], FULL),
-    call([data(await frame(blob, true)), { text: WHO }], SHORT)]);
+  const one = data(await frame(blob)), two = data(await frame(blob, true));
+  const [a, b] = await Promise.allSettled([call([one, { text: WHO + '\n' + WHAT }], FULL), call([two, { text: WHO }], SHORT)]);
   if (a.status === 'rejected') throw a.reason;
   return { first: a.value, second: b.status === 'fulfilled' ? b.value : null };
 }

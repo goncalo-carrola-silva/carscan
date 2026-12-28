@@ -1,8 +1,8 @@
 import { BRANDS, MODELS, BY_KEY, RARITY, norm } from './catalog.js';
-import { findModel, guesses, doubt, rarityOf, isClassic, toCards, keyOf } from './match.js';
+import { findModel, guesses, doubt, rarityOf, toCards, keyOf } from './match.js';
 import { all, put, del, wipe, conf, exportAll, importAll } from './db.js';
 import { identify, details, listModels, DEFAULT_MODEL } from './ai.js';
-import { warmUp, findPrivate, hide } from './blur.js';
+import { warmUp, warmCut, findPrivate, hide, cutOut, toBlob, tintOf } from './blur.js';
 
 const $ = (s, r = document) => r.querySelector(s), view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -10,70 +10,134 @@ const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8
 const eur = (n) => n.toLocaleString('pt-PT', { useGrouping: 'always' });
 const date = (t) => new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' });
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+const link = (c) => '#carro/' + encodeURIComponent(c.key);
+const full = (make, model) => (norm(model).startsWith(norm(make) + ' ') ? model : `${make} ${model}`);
+const nameOf = (c) => c.cat?.name || c.model, makeOf = (c) => c.cat?.make || c.make;
 let finds = [], pending = [], cards = [];
 const refresh = async () => { [finds, pending] = await Promise.all([all('finds'), all('pending')]); finds.sort((a, b) => b.at - a.at); pending.sort((a, b) => b.at - a.at); cards = toCards(finds); };
 let tt; const toast = (t) => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 4500); };
 const go = (h) => { if (location.hash === '#' + h) route(); else location.hash = h; };
 
-// Endereços das fotos, reaproveitados entre ecrãs
+// Endereços das imagens, reaproveitados entre ecrãs
 const urls = new Map();
-const src = (f) => { if (!urls.has(f.id)) urls.set(f.id, URL.createObjectURL(f.photo)); return urls.get(f.id); };
-const forget = (i) => { if (urls.has(i)) { URL.revokeObjectURL(urls.get(i)); urls.delete(i); } };
+const urlOf = (k, blob) => { const u = urls.get(k); if (u?.blob === blob) return u.url; if (u) URL.revokeObjectURL(u.url); const url = URL.createObjectURL(blob); urls.set(k, { blob, url }); return url; };
+const src = (f) => urlOf(f.id, f.photo), hasCut = (f) => f.cut && !f.usePhoto, pic = (f) => (hasCut(f) ? urlOf(f.id + ':cut', f.cut) : src(f));
+const forget = (i) => { for (const k of [i, i + ':cut']) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k).url); urls.delete(k); } };
+const forgetAll = () => { urls.forEach((u) => URL.revokeObjectURL(u.url)); urls.clear(); };
+// O scan que representa a carta: o mais recente entre os mais raros, de preferência com recorte
+const face = (c) => { const best = c.finds.filter((f) => rarityOf(f) === c.rarity); return best.findLast(hasCut) || best.at(-1) || c.finds.at(-1); };
 
 const SHAPES = {
-  h: 'M6 38c0-9 5-12 16-14L38 11c3-2 6-3 11-3h29c6 0 9 2 12 7l6 11c4 2 5 5 5 12v4H6z',
-  s: 'M4 39c0-8 4-11 18-13l17-11c4-3 8-4 14-4h14c7 0 11 2 16 6l11 9c12 1 15 4 15 10v5H4z',
+  h: 'M6 38c0-9 5-12 16-14L38 11c3-2 6-3 11-3h29c6 0 9 2 12 7l6 11c4 2 5 5 5 12z',
+  s: 'M4 39c0-8 4-11 18-13l17-11c4-3 8-4 14-4h14c7 0 11 2 16 6l11 9c12 1 15 4 15 10v3z',
   u: 'M6 38V29c0-4 4-6 16-8L36 8c2-2 5-3 9-3h42c5 0 8 2 10 6l5 11c2 3 2 6 2 11v5z',
-  c: 'M2 39c0-7 6-10 24-13l18-9c5-3 9-4 14-4 11 0 19 4 28 11 14 1 20 4 20 11v5H2z',
-  v: 'M5 39V27l12-7L31 6c2-2 5-3 9-3h58c5 0 7 3 7 7v29z' };
-const shape = (s) => `<svg viewBox="0 0 110 50" aria-hidden="true"><path d="${SHAPES[s] || SHAPES.s}"/><circle cx="26" cy="40" r="8"/><circle cx="84" cy="40" r="8"/></svg>`;
-const BACK = '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>', GEAR = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/></svg>';
-const top = (t, sub = '', back) => `<header class="top"><div class="row">${back ? `<a class="ico" href="#${back}" aria-label="Voltar">${BACK}</a>` : ''}<h1 style="flex:1">${esc(t)}</h1>${back ? '' : `<a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a>`}</div>${sub}</header>`;
-const sticker = (c, link = true) => {
-  const f = c.finds.findLast((x) => rarityOf(x) === c.rarity) || c.finds.at(-1);
-  return `<${link ? `a href="#carta/${encodeURIComponent(c.key)}"` : 'div'} class="st r${c.rarity}"><div class="ph"><img src="${src(f)}" alt="" loading="lazy"></div>${c.classic ? '<span class="seal">Clássico</span>' : ''}<div class="cap"><small>${esc(c.cat?.make || c.make)}</small><b>${esc(c.cat?.name || c.model)}</b></div><div class="rb"><span>${RARITY[c.rarity]}</span><span>${c.finds.length > 1 ? '×' + c.finds.length : ''}</span></div></${link ? 'a' : 'div'}>`;
-};
-const inCat = () => cards.filter((c) => c.cat);
+  c: 'M2 39c0-7 6-10 24-13l18-9c5-3 9-4 14-4 11 0 19 4 28 11 14 1 20 4 20 11v4z',
+  v: 'M5 38V27l12-7L31 6c2-2 5-3 9-3h58c5 0 7 3 7 7v28z' };
+const shape = (s, cls = '') => `<svg class="${cls}" viewBox="0 0 110 50" aria-hidden="true"><path d="${SHAPES[s] || SHAPES.s}"/><circle cx="26" cy="39" r="8"/><circle cx="84" cy="39" r="8"/></svg>`;
+const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const BACK = ic('<path d="M15 5l-7 7 7 7"/>'), CAM = ic('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.4"/>'), GRID = ic('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), GEAR = ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>');
+const back = (h) => `<a class="ico" href="#${h}" aria-label="Voltar">${BACK}</a>`;
+const top = (t, from = '', n = '', extra = '') => `<header class="head"><div class="bar">${back(from)}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a></div><div class="t"><h1>${esc(t)}</h1>${n ? `<div class="n">${n}</div>` : ''}</div>${extra}</header>`;
+const dock = `<div class="dock"><a class="btn y big" href="#scan">${CAM}Apanhar um carro</a></div>`;
 
-/* ---------- Garagem ---------- */
+/* ---------- O stand ---------- */
+// O chão ganha a cor da pintura; carros brancos, pretos e cinzentos usam a cor da raridade
+const RAR_TINT = ['', [0.035, 250], [0.09, 155], [0.13, 262], [0.15, 300], [0.085, 205]];
+const paint = (el, f, r) => { const [c, h] = f?.tint?.[0] ? f.tint : RAR_TINT[r] || [0.12, 262]; el.style.setProperty('--c', c); el.style.setProperty('--h', h); };
+const themeOf = (el) => requestAnimationFrame(() => { const m = $('meta[name=theme-color]'); m.content = '#16181a'; if (el) { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = `oklch(0.41 ${el.style.getPropertyValue('--c')} ${el.style.getPropertyValue('--h')})`; c.fillRect(0, 0, 1, 1); const [r, g, b] = c.getImageData(0, 0, 1, 1).data; m.content = `rgb(${r},${g},${b})`; } });
+function fit(h) {
+  h.classList.remove('two-l'); h.style.fontSize = '';
+  const box = h.parentElement.clientWidth - 40, w = h.scrollWidth, size = parseFloat(getComputedStyle(h).fontSize);
+  if (w <= box + 6) return;
+  const s = size * box / w;
+  if (s >= 60 || !/[\s-]/.test(h.textContent.trim())) h.style.fontSize = Math.max(34, s) + 'px';
+  else { h.classList.add('two-l'); let z = 72; do h.style.fontSize = z + 'px'; while (h.scrollWidth > box + 6 && (z -= 4) > 34); }
+}
+// O horizonte acompanha o carro, seja qual for a altura do ecrã
+const horizon = (st) => { const c = $('.car', st); if (c) st.style.setProperty('--hz', c.offsetTop + c.offsetHeight * 0.74 + 'px'); };
+const span = (a, b, u = '') => (a ? (a === b ? eur(a) : `${eur(a)} a ${eur(b)}`) + u : '');
+const years = (f) => (!f.yearFrom ? '' : f.yearTo >= new Date().getFullYear() ? f.yearFrom + '+' : f.yearFrom === f.yearTo ? String(f.yearTo) : `${f.yearFrom}–${String(f.yearTo).slice(f.yearFrom.toString().slice(0, 2) === f.yearTo.toString().slice(0, 2) ? 2 : 0)}`);
+const factsRow = (f, r) => [[f.powerMax ? `${f.powerMax} cv` : '', f.powerMin === f.powerMax ? 'potência' : 'até'], [years(f), 'ano'], [RARITY[r], 'raridade']].filter((x) => x[0]).map(([a, b]) => `<div><b>${esc(a)}</b><span>${b === 'até' ? 'potência máxima' : b}</span></div>`).join('');
+const chips = (c) => c.versions.slice(0, 2).map((v) => `<span class="chip v">${esc(v)}</span>`).join('') + (c.classic ? '<span class="chip">Clássico</span>' : '') + (c.finds.length > 1 ? `<span class="chip">×${c.finds.length}</span>` : '');
+const carImg = (f, alt) => `<img src="${pic(f)}" alt="${esc(alt)}" draggable="false">`;
+const BG = '<div class="low"></div><div class="floor"></div>';
+
+let current = '';
 function garage() {
-  const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, sort = conf.get('sort') || 'recent';
-  const list = [...cards].sort({ recent: (a, b) => b.last - a.last, rarity: (a, b) => b.rarity - a.rarity || b.last - a.last, brand: (a, b) => a.key.localeCompare(b.key) }[sort]);
-  const since = finds.filter((f) => f.at > (+conf.get('backup') || 0)).length;
-  view.innerHTML = top('Garagem', `<div class="nums"><div><b>${cards.length}</b>${cards.length === 1 ? 'modelo' : 'modelos'}</div><div><b>${brands}</b>${brands === 1 ? 'marca' : 'marcas'}</div><div><b>${finds.length}</b>${finds.length === 1 ? 'scan' : 'scans'}</div></div>`) +
-    (conf.get('key') ? '' : `<div class="box warn"><h3>Falta a chave do Gemini</h3><p>É ela que permite reconhecer os carros. É gratuita e fica só neste telemóvel.</p><a class="btn p" href="#definicoes">Juntar a chave</a></div>`) +
-    (pending.length ? `<div class="box warn"><h3>${many(pending.length, 'foto por identificar', 'fotos por identificar')}</h3><p>Toca numa foto para a identificar.</p><div class="strip">${pending.map((p) => `<button data-p="${p.id}" aria-label="Identificar foto de ${date(p.at)}"><img src="${src(p)}" alt=""></button>`).join('')}</div></div>` : '') +
-    (since >= 15 ? `<div class="box"><p>Tens ${since} scans sem cópia de segurança. Se limpares os dados do Chrome, perdes a garagem.</p><a class="btn" href="#definicoes">Fazer cópia</a></div>` : '') +
-    (cards.length ? `<div class="sort"><select id="sort" aria-label="Ordenar"><option value="recent">Mais recentes</option><option value="rarity">Mais raros</option><option value="brand">Por marca</option></select></div><div class="grid">${list.map((c) => sticker(c)).join('')}</div>` :
-      `<div class="box"><h3>A garagem está vazia</h3><p>Aponta a câmara a um carro na rua. O primeiro cromo é o mais fácil.</p><a class="btn p" href="#scan">Fazer o primeiro scan</a></div>`);
-  if ($('#sort')) { $('#sort').value = sort; $('#sort').onchange = (e) => { conf.set('sort', e.target.value); garage(); }; }
-  view.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => go('foto/' + b.dataset.p));
+  document.body.classList.add('on-stage');
+  const note = !conf.get('key') ? '<a class="pill" href="#definicoes">Juntar a chave</a>' : pending.length ? `<a class="pill" href="#fila">${many(pending.length, 'foto', 'fotos')} por identificar</a>` : finds.filter((f) => f.at > (+conf.get('backup') || 0)).length >= 15 ? '<a class="pill" href="#definicoes">Fazer cópia</a>' : '';
+  const bar = (t) => `<div class="bar">${note || `<span>${t}</span>`}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div>`;
+  const shoot = `<a class="btn w big" href="#scan">${CAM}Apanhar um carro</a>`;
+  if (!cards.length) {
+    view.innerHTML = `<section class="stage">${BG}${bar('O teu stand')}<h1 class="name two-l" style="font-size:84px;margin-top:18px">Falta aqui um carro</h1><div class="car" style="margin:0 -6px;cursor:default">${shape('c', 'silh')}</div><p class="say">Fotografa um carro na rua e ele fica estacionado aqui.</p>${shoot}</section>`;
+    const st = $('.stage'); paint(st, null, 0); horizon(st); themeOf(st); return;
+  }
+  const list = [...cards].sort((a, b) => b.last - a.last); let i = Math.max(0, list.findIndex((c) => c.key === current));
+  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar(many(cards.length, 'carro no stand', 'carros no stand'))}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img${hasCut(f) ? '' : ' class="ph"'} src="${pic(f)}" alt="" loading="lazy"></button>`; }).join('')}</div>${shoot}</section>`;
+  const st = $('.stage'), car = $('.car'), thumbs = [...view.querySelectorAll('[data-n]')];
+  const show = (n, dir) => {
+    if (n < 0 || n >= list.length) return;
+    i = n; const c = list[i], f = face(c); current = c.key;
+    paint(st, f, c.rarity); themeOf(st);
+    $('.make').innerHTML = esc(makeOf(c)) + chips(c); $('.name').textContent = nameOf(c); fit($('.name'));
+    $('.facts').innerHTML = factsRow(f, c.rarity);
+    car.className = `car ${hasCut(f) ? '' : 'photo'} ${dir > 0 ? 'r' : dir < 0 ? 'l' : ''}`; car.innerHTML = carImg(f, ''); car.setAttribute('aria-label', `Ver ficha: ${makeOf(c)} ${nameOf(c)}`);
+    thumbs.forEach((t, k) => t.setAttribute('aria-current', k === i));
+    const s = $('.strip'), t = thumbs[i]; s.scrollTo({ left: t.offsetLeft - (s.clientWidth - t.offsetWidth) / 2, behavior: dir ? 'smooth' : 'instant' });
+    horizon(st);
+  };
+  thumbs.forEach((t, n) => t.onclick = () => (n === i ? go(link(list[i]).slice(1)) : show(n, n - i)));
+  let x0 = null, moved = false;
+  car.onpointerdown = (e) => { x0 = e.clientX; moved = false; };
+  car.onpointerup = (e) => { if (x0 === null) return; const d = e.clientX - x0; x0 = null; if (Math.abs(d) > 36) { moved = true; show(i + (d < 0 ? 1 : -1), d < 0 ? 1 : -1); } };
+  car.onpointercancel = () => { x0 = null; };
+  car.onclick = () => { if (moved) { moved = false; return; } go(link(list[i]).slice(1)); };
+  st.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(i + d, d); } };
+  show(i, 0); document.fonts?.ready.then(() => { if (st.isConnected) { fit($('.name')); horizon(st); } });
 }
 
-/* ---------- Caderneta ---------- */
-function album() {
-  const have = inCat(), extra = cards.filter((c) => !c.cat), has = new Set(have.map((c) => c.key));
-  const rows = BRANDS.map((b) => ({ b, n: b.models.filter((m) => has.has(m.key)).length })).sort((x, y) => (y.n > 0) - (x.n > 0) || x.b.make.localeCompare(y.b.make, 'pt'));
-  view.innerHTML = top('Caderneta', `<div class="nums"><div><b>${have.length}</b>de ${MODELS.length} modelos</div><div><b>${rows.filter((r) => r.n).length}</b>de ${BRANDS.length} marcas</div><div><b>${extra.length}</b>${extra.length === 1 ? 'descoberta especial' : 'descobertas especiais'}</div></div>`) +
-    `<div class="box"><h3>Por raridade</h3>${[1, 2, 3, 4, 5].map((r) => { const t = MODELS.filter((m) => m.rarity === r), n = t.filter((m) => has.has(m.key)).length; return `<div class="rrow r${r}"><span>${RARITY[r]}</span><div class="bar"><i style="--v:${n / t.length * 100}%"></i></div><span>${n}/${t.length}</span></div>`; }).join('')}</div>` +
-    (extra.length ? `<h2>Descobertas especiais</h2><p class="mut">Carros que não estão no catálogo.</p><div class="grid">${extra.map((c) => sticker(c)).join('')}</div>` : '') +
-    `<h2>Marcas</h2>${rows.map(({ b, n }) => `<a class="brand${n ? '' : ' zero'}" href="#marca/${encodeURIComponent(b.id)}"><b>${esc(b.make)}</b><span>${n}/${b.models.length}</span><div class="bar"><i style="--v:${n / b.models.length * 100}%"></i></div></a>`).join('')}`;
+/* ---------- O parque: um piso por marca ---------- */
+function park() {
+  const has = new Set(cards.filter((c) => c.cat).map((c) => c.key)), extra = cards.filter((c) => !c.cat), only = conf.get('floors') !== 'all' && has.size > 0;
+  const rows = BRANDS.map((b, i) => ({ b, no: i + 1, n: b.models.filter((m) => has.has(m.key)).length }));
+  view.innerHTML = top('Parque', '', `${has.size}/${MODELS.length}`, `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = MODELS.filter((m) => m.rarity === r), n = t.filter((m) => has.has(m.key)).length; return `<div class="rr"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span></div>`; }).join('')}</div>`) +
+    `<div class="body"><div class="seg"><button data-s="mine" aria-pressed="${only}">Com carros (${rows.filter((r) => r.n).length})</button><button data-s="all" aria-pressed="${!only}">Todos os pisos</button></div>` +
+    rows.filter((r) => !only || r.n).map(({ b, no, n }) => `<a class="floor-row" href="#piso/${encodeURIComponent(b.id)}"><span class="no">${no}</span><b>${esc(b.make)}</b><span class="q">${n}/${b.models.length}</span><div class="lots" aria-hidden="true">${b.models.map((m) => `<i${has.has(m.key) ? ' class="on"' : ''}></i>`).join('')}</div></a>`).join('') +
+    (extra.length ? `<h2>Fora do catálogo</h2><p class="mut">Descobertas especiais que não têm lugar marcado.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
+  view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
-function brandPage(bid) {
-  const b = BRANDS.find((x) => x.id === bid); if (!b) return go('caderneta');
+const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img${hasCut(f) ? '' : ' class="ph"'} src="${pic(f)}" alt="" loading="lazy">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
+function floor(bid) {
+  const k = BRANDS.findIndex((x) => x.id === bid), b = BRANDS[k]; if (!b) return go('parque');
   const map = new Map(cards.map((c) => [c.key, c])), n = b.models.filter((m) => map.has(m.key)).length, left = b.models.length - n;
-  view.innerHTML = top(b.make, `<p style="margin:10px 0 8px">${n} de ${b.models.length} modelos. ${left ? (left === 1 ? 'Falta 1.' : `Faltam ${left}.`) : 'Página completa!'}</p><div class="bar" style="--c:#fff;background:#ffffff40"><i style="--v:${n / b.models.length * 100}%"></i></div>`, 'caderneta') +
-    `<div class="grid">${b.models.map((m) => map.has(m.key) ? sticker(map.get(m.key)) : `<div class="slot r${m.rarity}"><span>N.º ${m.n}</span>${shape(m.shape)}<div><b>${esc(m.name)}</b><span class="rr">${RARITY[m.rarity]}</span></div></div>`).join('')}</div>`;
+  view.innerHTML = top(b.make, 'parque', `${n}/${b.models.length}`) + `<div class="body"><p class="mut">Piso ${k + 1}. ${left ? `${many(left, 'lugar livre', 'lugares livres')}.` : 'Está cheio!'}</p><div class="bays">${b.models.map((m) => map.has(m.key) ? bay(map.get(m.key)) : `<div class="bay">${shape(m.shape)}${esc(m.name)}<small>${RARITY[m.rarity]}</small></div>`).join('')}</div></div>${dock}`;
 }
+function queue() {
+  if (!pending.length) return go('');
+  view.innerHTML = top('Por identificar', '') + `<div class="body"><p>Toca numa foto para saber que carro é.</p><div class="queue">${pending.map((p) => `<a href="#foto/${p.id}" aria-label="Foto de ${date(p.at)}"><img src="${src(p)}" alt="" loading="lazy"></a>`).join('')}</div></div>${dock}`;
+}
+
+/* ---------- Recortes em segundo plano ---------- */
+const cuts = new Map();
+// A mesma foto pode existir em vários objetos (fila, stand): o trabalho faz-se uma vez e aplica-se a todos
+async function cutLater(f, store) {
+  if (f.cutTried) return;
+  if (!cuts.has(f.id)) cuts.set(f.id, cutOut(f.photo).then((r) => ({ cut: r?.cut || null, tint: r?.tint || [0, 0], cutTried: true })));
+  let r; try { r = await cuts.get(f.id); } catch { cuts.delete(f.id); return; /* sem modelo ou sem memória: fica a foto */ }
+  Object.assign(f, r);
+  const now = (store === 'pending' ? pending : finds).find((x) => x.id === f.id);
+  if (now) { Object.assign(now, r); await put(store, now); }
+}
+// Scans antigos também ganham recorte, um a um
+async function cutOld() { for (const f of [...finds]) if (!f.cutTried && !document.hidden) { await cutLater(f, 'finds'); if (f.cut) { cards = toCards(finds); if (!location.hash.slice(1) && $('.stage .strip')) garage(); } else if (!f.cutTried) return; } }
 
 /* ---------- Câmara ---------- */
 let stream, turn = 0;
 const stopCam = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
 async function scan() {
   if (!conf.get('key')) toast('Podes fotografar já, mas só identificas depois de juntares a chave.');
-  document.body.classList.add('cam');
-  view.innerHTML = `<div class="finder"><video playsinline muted></video><div class="g"><i></i><i></i><i></i><i></i></div></div><p class="camtxt">Enquadra o carro inteiro dentro dos cantos.</p><div class="zoom" hidden><span aria-hidden="true">1×</span><input type="range" aria-label="Zoom"><span aria-hidden="true">+</span></div><button class="shutter" aria-label="Tirar fotografia" disabled></button>`;
-  const me = turn, video = $('video'), btn = $('.shutter'), txt = $('.camtxt');
+  view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"><video playsinline muted></video><div class="guide"></div></div><p class="tip">Estaciona o carro inteiro dentro das linhas.</p><div class="zoom" hidden><input type="range" aria-label="Zoom"></div><button class="shutter" aria-label="Tirar fotografia" disabled></button></section>`;
+  const me = turn, video = $('video'), btn = $('.shutter'), txt = $('.tip');
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotSupported' });
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
@@ -100,14 +164,14 @@ async function scan() {
   };
 }
 async function review(orig, me) {
-  view.innerHTML = `<div class="finder"></div><p class="camtxt" role="status"><span class="spin" style="display:inline-block;vertical-align:-5px"></span> A esconder caras e matrículas…</p><div class="acts"><button id="again">Repetir</button><button id="send" class="p" disabled>Identificar</button></div>`;
+  view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"></div><p class="tip" role="status"><span class="spin" style="vertical-align:-5px"></span> A tapar caras e matrículas…</p><div class="acts"><button class="btn" id="again">Repetir</button><button id="send" class="btn y" disabled>Que carro é?</button></div></section>`;
   const c = Object.assign(document.createElement('canvas'), { width: orig.width, height: orig.height }), g = c.getContext('2d');
   $('.finder').append(c); g.drawImage(orig, 0, 0);
   let auto = [], mine = [];
   const draw = () => { g.drawImage(orig, 0, 0); for (const b of [...auto, ...mine]) hide(g, b); };
   $('#again').onclick = () => { if (mine.length) { mine.pop(); draw(); label(); } else route(); };
   let state = '';
-  const label = () => { $('.camtxt').innerHTML = `${state}<br><small>Escapou alguma? Toca nela para a tapar.</small>`; $('#again').textContent = mine.length ? 'Desfazer' : 'Repetir'; };
+  const label = () => { $('.tip').innerHTML = `${state}<br><small>Escapou alguma? Toca nela para a tapar.</small>`; $('#again').textContent = mine.length ? 'Desfazer' : 'Repetir'; };
   c.onclick = (e) => { const r = c.getBoundingClientRect(), s = c.width * 0.09; mine.push({ type: 'spot', x: (e.clientX - r.left) / r.width * c.width - s / 2, y: (e.clientY - r.top) / r.height * c.height - s / 2, w: s, h: s }); draw(); if (state) label(); };
   try {
     auto = await findPrivate(orig);
@@ -125,7 +189,7 @@ async function review(orig, me) {
     const k = Math.min(1, 1280 / c.width), o = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * k), height: Math.round(c.height * k) });
     o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
     const photo = await new Promise((r) => o.toBlob(r, 'image/jpeg', 0.86));
-    try { const p = { id: id(), at: Date.now(), photo }; await put('pending', p); navigator.storage?.persist?.(); await refresh(); location.replace('#foto/' + p.id); }
+    try { const p = { id: id(), at: Date.now(), photo }; await put('pending', p); cutLater(p, 'pending'); navigator.storage?.persist?.(); await refresh(); location.replace('#foto/' + p.id); }
     catch { e.target.disabled = false; toast('Não consegui guardar a foto. O telemóvel pode estar sem espaço.'); }
   };
 }
@@ -135,14 +199,14 @@ const busy = new Map();
 const read = (p) => { if (!busy.has(p.id)) busy.set(p.id, identify(p.photo).then(async (r) => { p.result = r; if (pending.some((x) => x.id === p.id)) await put('pending', p); return r; }).finally(() => busy.delete(p.id))); return busy.get(p.id); };
 async function photo(pid) {
   const p = pending.find((x) => x.id === pid), me = turn;
-  if (!p) return go('garagem');
-  const head = `${top('Que carro é este?', '', 'garagem')}<img class="photo" style="margin-top:-18px" src="${src(p)}" alt="A tua fotografia">`;
-  const remove = async () => { await del('pending', p.id); forget(p.id); await refresh(); toast('Foto apagada.'); go('garagem'); };
+  if (!p) return go('');
+  const head = `${top('Que carro é este?', '')}<img class="wide" src="${src(p)}" alt="A tua fotografia"><div class="body" style="padding-bottom:32px">`;
+  const remove = async () => { await del('pending', p.id); forget(p.id); await refresh(); toast('Foto apagada.'); go(''); };
   if (!p.result) {
-    view.innerHTML = head + '<div class="box" role="status" style="display:flex;gap:12px;align-items:center"><span class="spin"></span>A identificar…</div>';
+    view.innerHTML = head + '<p role="status" style="display:flex;gap:12px;align-items:center;font-size:20px;font-weight:700"><span class="spin"></span>A identificar…</p>';
     try { await read(p); } catch (e) {
       if (me !== turn) return;
-      view.innerHTML = head + `<div class="box warn"><h3>Ainda não deu</h3><p>${esc(e.message)}</p><p>A foto está guardada na garagem. Podes identificá-la mais tarde.</p></div><div class="stack">${e.kind === 'key' ? '<a class="btn p" href="#definicoes">Abrir Definições</a>' : ''}<button id="retry">Tentar outra vez</button><button id="hand" class="quiet">Escolher o modelo à mão</button><button id="rm" class="quiet danger">Apagar foto</button></div>`;
+      view.innerHTML = head + `<div class="warn"><h3>Ainda não deu</h3><p>${esc(e.message)}</p><p>A foto fica guardada. Podes identificá-la mais tarde.</p></div><div class="stack">${e.kind === 'key' ? '<a class="btn y" href="#definicoes">Abrir Definições</a>' : ''}<button id="retry" class="btn k">Tentar outra vez</button><button id="hand" class="btn">Escolher o modelo à mão</button><button id="rm" class="btn quiet danger">Apagar foto</button></div>`;
       $('#retry').onclick = () => photo(pid); $('#rm').onclick = remove; $('#hand').onclick = () => picker(head, (m, y) => save(p, m, null, ''), () => photo(pid));
       return;
     }
@@ -156,11 +220,11 @@ async function photo(pid) {
     try { if (!navigator.canShare?.({ files: [f] })) throw 0; await navigator.share({ files: [f] }); }
     catch (e) { if (e?.name === 'AbortError') return; const a = Object.assign(document.createElement('a'), { href: src(p), download: 'carro.jpg' }); a.click(); toast('Guardei a foto nas Transferências. Abre-a no Google Lens.'); }
   };
-  const ask = `<button id="lens"${why ? ' class="p"' : ' class="quiet"'}>Pedir segunda opinião</button>`;
+  const ask = `<button id="lens"${why ? ' class="btn k"' : ' class="btn quiet"'}>Pedir segunda opinião</button>`;
   const draw = () => {
-    view.innerHTML = head + (why ? `<div class="box warn"><h3>Não tenho a certeza</h3><p>${esc(why)} Confirma antes de colar na caderneta.</p>${ask}<small>Escolhe a app Google ou o Lens no menu que abre.</small></div>` : '') +
-      (list.length ? `<div role="radiogroup" aria-label="Palpites" class="stack">${list.map((c, i) => `<button class="pick" role="radio" aria-checked="${i === sel}" data-i="${i}"><b>${esc(c.cat ? c.cat.make + ' ' + c.cat.name : c.make + ' ' + c.model)}</b><span>${+c.confidence || 0}%</span><small>${esc([c.version, c.generation, c.year_from && `${c.year_from} a ${c.year_to}`, c.cat ? '' : 'fora do catálogo'].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>` : '<p>Não reconheci nenhum carro nesta foto.</p>') +
-      `<div class="stack">${list.length ? '<button id="ok" class="p">É este. Colar na caderneta</button>' : ''}<button id="hand">É outro modelo</button>${why ? '' : ask}<button id="rm" class="quiet danger">Apagar foto</button></div>`;
+    view.innerHTML = head + (why ? `<div class="warn"><h3>Não tenho a certeza</h3><p>${esc(why)} Confirma antes de o estacionares.</p>${ask}<small style="display:block;margin-top:10px">Escolhe a app Google ou o Lens no menu que abre.</small></div>` : '') +
+      (list.length ? `<div role="radiogroup" aria-label="Palpites" class="stack">${list.map((c, i) => `<button class="pick" role="radio" aria-checked="${i === sel}" data-i="${i}"><b>${esc(c.cat ? full(c.cat.make, c.cat.name) : full(c.make, c.model))}</b><span>${+c.confidence || 0}%</span><small>${esc([c.version, c.generation, c.year_from && `${c.year_from} a ${c.year_to}`, c.cat ? '' : 'fora do catálogo'].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>` : '<p>Não reconheci nenhum carro nesta foto.</p>') +
+      `<div class="stack">${list.length ? '<button id="ok" class="btn y big">É este. Abrir o portão</button>' : ''}<button id="hand" class="btn">É outro modelo</button>${why ? '' : ask}<button id="rm" class="btn quiet danger">Apagar foto</button></div>`;
     view.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { sel = +b.dataset.i; const y = scrollY; draw(); scrollTo(0, y); $(`[data-i="${sel}"]`).focus({ preventScroll: true }); });
     $('#lens').onclick = share; $('#rm').onclick = remove;
     $('#hand').onclick = () => picker(head, (m) => save(p, m, null, why), draw);
@@ -175,28 +239,42 @@ function facts(d) {
   return { generation: t(d?.generation), version: t(d?.version), color: t(d?.color), fuel: t(d?.fuel_visible), body: t(d?.body), engines: t(d?.engines, 300), yearFrom, yearTo, powerMin, powerMax, priceMin, priceMax, priceAt: priceMin ? Date.now() : 0, aiRarity: pos(d?.rarity) };
 }
 async function save(p, m, d, why) {
-  const me = turn;
+  const me = ++turn;
+  document.body.classList.add('on-stage'); scrollTo(0, 0);
+  view.innerHTML = `<section class="stage enter">${BG}<div class="door"><p role="status"><span class="spin"></span><span id="say">A abrir o portão…</span></p></div></section>`;
+  const st = $('.stage'); paint(st, null, 1);
+  // O recorte começou quando a foto foi tirada; aqui só se espera que acabe
+  const cutting = Promise.race([cutLater(p, 'pending'), new Promise((r) => setTimeout(r, 30000))]);
   if (!d) {
-    view.innerHTML = `<div class="new"><span class="spin"></span><p>A preencher a ficha do ${esc(m.make)} ${esc(m.model)}…</p></div>`;
-    try { d = await details(m.make, m.model, p.photo); } catch { toast('Cromo colado sem detalhes. Podes pedi-los mais tarde na ficha.'); }
+    $('#say').textContent = 'A preencher a ficha…';
+    try { d = await details(m.make, m.model, p.photo); } catch { toast('Ficou sem detalhes. Podes pedi-los mais tarde na ficha.'); }
   }
-  // Com o ano conhecido, um "Mini" ou "Beetle" pode ser a carta clássica
-  const f = { id: p.id, at: p.at, photo: p.photo, ...m, ...facts(d), confidence: pos(d?.confidence), doubt: why };
+  if (me === turn && !p.cut && !p.cutTried) $('#say').textContent = 'A tirar o carro da fotografia…';
+  await cutting;
+  const f = { id: p.id, at: p.at, photo: p.photo, cut: p.cut || null, tint: p.tint || [0, 0], cutTried: !!p.cutTried, ...m, ...facts(d), confidence: pos(d?.confidence), doubt: why };
   const before = cards.find((c) => c.key === f.key), was = before?.rarity || 0, vers = before?.versions.length || 0;
-  try { await put('finds', f); await del('pending', p.id); } catch { toast('Não consegui guardar. O telemóvel pode estar sem espaço.'); return route(); }
+  try { await put('finds', f); await del('pending', p.id); cuts.delete(p.id); } catch { toast('Não consegui guardar. O telemóvel pode estar sem espaço.'); return route(); }
   await refresh();
+  if (!f.cutTried) cutLater(f, 'finds');
   if (me !== turn) return;
-  const c = cards.find((x) => x.key === f.key), b = BRANDS.find((x) => x.id === f.key.split('|')[0]), n = b ? b.models.filter((x) => cards.some((y) => y.key === x.key)).length : 0;
-  const title = !before ? (c.cat ? 'Novo cromo!' : 'Descoberta especial!') : c.rarity > was ? 'A carta subiu de raridade!' : c.versions.length > vers ? 'Nova versão!' : 'Repetido';
-  view.innerHTML = `<div class="new"><h1>${title}</h1>${sticker(c, false)}<p>${!before && c.cat ? `${esc(b.make)}: ${n} de ${b.models.length} modelos` : before ? `Já apanhaste este modelo ${c.finds.length} vezes.` : 'Este modelo não está no catálogo, mas fica na tua garagem.'}</p><div class="stack"><a class="btn p" href="#scan">Fazer outro scan</a><a class="btn" href="#carta/${encodeURIComponent(c.key)}">Ver ficha</a></div></div>`;
-  scrollTo(0, 0);
+  const c = cards.find((x) => x.key === f.key), b = c.cat && BRANDS.find((x) => x.make === c.cat.make), n = b ? b.models.filter((x) => cards.some((y) => y.key === x.key)).length : 0, left = b ? b.models.length - n : 0;
+  current = c.key;
+  const title = !before ? (c.cat ? 'Acabou de entrar' : 'Descoberta especial') : c.rarity > was ? 'Subiu de raridade!' : c.versions.length > vers ? 'Nova versão!' : 'Já cá tinhas um';
+  const say = !c.cat ? 'Não está no catálogo, mas tem lugar no teu stand.' : before ? `É a ${c.finds.length}.ª vez que apanhas este modelo.` : left ? `É o teu ${n}.º ${b.make}. ${left === 1 ? 'Falta 1' : `Faltam ${left}`} para encheres o piso.` : `Encheste o piso da ${b.make}!`;
+  const r = rarityOf(f); paint(st, f, r); themeOf(st);
+  st.insertAdjacentHTML('beforeend', `<div class="bar"><span>${title}</span><span class="sp"></span>${hasCut(f) ? '<button id="cut" class="btn" style="width:auto;min-height:46px;font-size:15px;padding:8px 16px">Acertar o recorte</button>' : ''}</div><div class="make">${esc(makeOf(c))}${f.version ? `<span class="chip v">${esc(f.version)}</span>` : ''}${c.classic ? '<span class="chip">Clássico</span>' : ''}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car${hasCut(f) ? '' : ' photo'}">${carImg(f, `${makeOf(c)} ${nameOf(c)}`)}</div><div class="facts">${factsRow(f, r)}</div><p class="say">${esc(say)}</p><div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px"><a class="btn" href="${link(c)}">Ver ficha</a><a class="btn w" href="#">Estacionar</a></div>`);
+  if ($('#cut')) $('#cut').onclick = () => trim(f);
+  fit($('.name')); horizon(st);
+  await $('.car img').decode?.().catch(() => {});
+  requestAnimationFrame(() => $('.door')?.classList.add('up'));
+  setTimeout(() => $('.door.up')?.remove(), 1400);
 }
 function picker(head, done, back) {
-  view.innerHTML = head + `<label>Procura a marca ou o modelo<input id="q" autocomplete="off" placeholder="Ex.: Renault Clio"></label><div class="list" id="res"></div><button id="back" class="quiet">Voltar</button>`;
+  view.innerHTML = head + `<label>Procura a marca ou o modelo<input id="q" autocomplete="off" placeholder="Ex.: Renault Clio"></label><div class="res" id="res"></div><button id="back" class="btn quiet">Voltar</button>`;
   const show = () => {
     const q = norm($('#q').value).split(' ').filter(Boolean), raw = $('#q').value.trim();
     const hit = q.length ? MODELS.filter((m) => q.every((w) => (norm(m.make) + ' ' + m.names.join(' ')).includes(w))).slice(0, 30) : [];
-    $('#res').innerHTML = hit.map((m) => `<button data-k="${esc(m.key)}">${esc(m.make)} ${esc(m.name)}</button>`).join('') + (raw.includes(' ') && raw.length > 3 ? `<button id="free">Não está na lista: usar “${esc(raw)}”</button>` : '');
+    $('#res').innerHTML = hit.map((m) => `<button data-k="${esc(m.key)}">${esc(full(m.make, m.name))}</button>`).join('') + (raw.includes(' ') && raw.length > 3 ? `<button id="free">Não está na lista: usar “${esc(raw)}”</button>` : '');
     $('#res').querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { const m = BY_KEY.get(b.dataset.k); done({ key: m.key, make: m.make, model: m.name }); });
     if ($('#free')) $('#free').onclick = () => {
       // Marcas com duas palavras ("Alfa Romeo") antes das de uma
@@ -210,17 +288,17 @@ function picker(head, done, back) {
 
 /* ---------- Ficha ---------- */
 function card(key, fid) {
-  const c = cards.find((x) => x.key === key); if (!c) return go('garagem');
-  const f = c.finds.find((x) => x.id === fid) || c.finds.at(-1), r = rarityOf(f), name = `${c.cat?.make || c.make} ${c.cat?.name || c.model}`;
-  const span = (a, b, u = '') => (a ? (a === b ? eur(a) : `${eur(a)} a ${eur(b)}`) + u : '');
-  const rows = [['Ano', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Raridade', RARITY[r]], ['Geração', f.generation], ['Versão', f.version], ['Carroçaria', f.body], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)]].filter((x) => x[1]);
-  view.innerHTML = top(name, '', 'garagem') + `<img class="photo" style="margin-top:-18px" src="${src(f)}" alt="${esc(name)}">` +
-    (c.finds.length > 1 ? `<div class="strip">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${src(x)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') +
-    `<div class="tags"><span class="tag r${c.rarity}">${RARITY[c.rarity]}</span>${c.classic ? '<span class="tag" style="--c:#7b1e22">Clássico</span>' : ''}${c.versions.map((v) => `<span class="tag">${esc(v)}</span>`).join('')}${c.cat ? '' : '<span class="tag">Descoberta especial</span>'}</div>` +
-    `<div class="box"><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p>` +
-    `<div class="stack">${c.cat ? `<a class="btn" href="#marca/${encodeURIComponent(norm(c.cat.make))}">Ver página ${esc(c.cat.make)}</a>` : ''}<button id="edit">Corrigir dados</button><button id="est">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="quiet danger">Apagar este scan</button></div>`;
+  const c = cards.find((x) => x.key === key); if (!c) return go('');
+  document.body.classList.add('on-stage'); current = key;
+  const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
+  const rows = [['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Geração', f.generation], ['Carroçaria', f.body], ['Anos', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)]].filter((x) => x[1]);
+  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car${hasCut(f) ? '' : ' photo'}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
+    (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${src(x)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') +
+    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><button id="edit" class="btn w">Corrigir dados</button><button id="cut" class="btn">Acertar o recorte</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
+  const st = $('.stage'); for (const e of [st, $('.sheet')]) paint(e, f, r); $('.sheet').style.setProperty('--low', 'oklch(.3 calc(var(--c)*.75) var(--h))');
+  themeOf(st); fit($('.name')); horizon(st);
   view.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => card(key, b.dataset.f));
-  $('#edit').onclick = () => edit(f);
+  $('#edit').onclick = () => edit(f); $('#cut').onclick = () => trim(f);
   $('#est').onclick = async (e) => {
     const me = turn; e.target.disabled = true; e.target.textContent = 'A perguntar…';
     try { Object.assign(f, facts(await details(f.make, f.model, f.photo))); await put('finds', f); await refresh(); toast('Ficha atualizada.'); } catch (x) { toast(x.message); }
@@ -228,14 +306,15 @@ function card(key, fid) {
   };
   let armed; $('#rm').onclick = async (e) => {
     if (!armed) { armed = true; e.target.textContent = 'Toca outra vez para apagar'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar este scan'; }, 4000); return; }
-    await del('finds', f.id); forget(f.id); await refresh(); toast('Scan apagado.'); cards.some((x) => x.key === key) ? card(key) : go('garagem');
+    await del('finds', f.id); forget(f.id); await refresh(); toast('Scan apagado.'); cards.some((x) => x.key === key) ? card(key) : go('');
   };
 }
 function edit(f) {
-  const head = top('Corrigir dados', '', 'garagem');
-  view.innerHTML = head + `<label>Modelo<button id="model">${esc(f.make)} ${esc(f.model)}</button></label><form id="fm"><div class="two"><label>Ano, desde<input id="y1" inputmode="numeric" value="${f.yearFrom || ''}"></label><label>até<input id="y2" inputmode="numeric" value="${f.yearTo || ''}"></label></div><p class="mut">Se souberes o ano certo, escreve-o nos dois. Com 30 anos ou mais, o carro ganha o selo de clássico.</p><label>Versão<input id="ve" maxlength="60" value="${esc(f.version)}" placeholder="Ex.: GTI"></label><label>Cor<input id="co" maxlength="40" value="${esc(f.color)}"></label><div class="stack"><button class="p">Guardar</button><button type="button" id="no" class="quiet">Cancelar</button></div></form>`;
+  document.body.classList.remove('on-stage'); themeOf(); scrollTo(0, 0);
+  const head = top('Corrigir dados', link(f).slice(1)) + '<div class="body" style="padding-bottom:32px">';
+  view.innerHTML = head + `<label>Modelo<button id="model" class="btn">${esc(full(f.make, f.model))}</button></label><form id="fm"><div class="two"><label>Ano, desde<input id="y1" inputmode="numeric" value="${f.yearFrom || ''}"></label><label>até<input id="y2" inputmode="numeric" value="${f.yearTo || ''}"></label></div><p class="mut">Se souberes o ano certo, escreve-o nos dois. Com 30 anos ou mais, o carro ganha o selo de clássico.</p><label>Versão<input id="ve" maxlength="60" value="${esc(f.version)}" placeholder="Ex.: GTI"></label><label>Cor<input id="co" maxlength="40" value="${esc(f.color)}"></label><div class="stack"><button class="btn y">Guardar</button><button type="button" id="no" class="btn quiet">Cancelar</button></div></form>`;
   $('#no').onclick = () => card(f.key, f.id);
-  $('#model').onclick = () => picker(head, async (m) => { Object.assign(f, m); await put('finds', f); await refresh(); history.replaceState(null, '', '#carta/' + encodeURIComponent(f.key)); card(f.key, f.id); toast('Modelo corrigido. Usa “Estimar outra vez” para atualizar a ficha.'); }, () => edit(f));
+  $('#model').onclick = () => picker(head, async (m) => { Object.assign(f, m); await put('finds', f); await refresh(); history.replaceState(null, '', link(f)); card(f.key, f.id); toast('Modelo corrigido. Usa “Estimar outra vez” para atualizar a ficha.'); }, () => edit(f));
   $('#fm').onsubmit = async (e) => {
     e.preventDefault();
     const max = new Date().getFullYear() + 1, ys = ['#y1', '#y2'].map((s) => $(s).value.trim());
@@ -245,14 +324,51 @@ function edit(f) {
   };
 }
 
+
+// Apagar com o dedo o que não é o carro
+async function trim(f) {
+  const me = ++turn;
+  view.innerHTML = `<section class="stage">${BG}<div class="bar"><button class="ico" id="no" aria-label="Voltar">${BACK}</button><span class="sp"></span><button class="btn" id="undo" style="width:auto;min-height:46px;font-size:16px" disabled>Desfazer</button></div><p class="tip" style="margin:12px 0 0">Passa o dedo por cima do que não é o carro.</p><div class="pad"><span class="spin"></span></div><label style="color:#fff;margin:0 0 8px">Tamanho da borracha<input id="size" type="range" min="2" max="16" value="6" style="padding:0;border:0;background:none;accent-color:#fff"></label><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn" id="redo">Recomeçar</button><button class="btn w" id="ok" disabled>Guardar</button></div><button class="btn quiet" id="photo">${f.usePhoto ? 'Usar o recorte' : 'Usar a foto inteira'}</button></section>`;
+  scrollTo(0, 0); paint($('.stage'), f, rarityOf(f)); $('.stage').style.setProperty('--hz', '62%');
+  const leave = () => { turn++; history.replaceState(null, '', link(f)); card(f.key, f.id); };
+  const keep = async (x) => { Object.assign(f, x); await put('finds', f); await refresh(); toast('Guardado.'); leave(); };
+  $('#no').onclick = leave;
+  $('#photo').onclick = () => keep({ usePhoto: !f.usePhoto });
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), past = [];
+  const load = async (fresh) => {
+    let cut = f.cut;
+    if (fresh || !cut) { $('.pad').innerHTML = '<span class="spin"></span>'; $('#ok').disabled = true; try { cut = (await cutOut(f.photo))?.cut; } catch { cut = null; } }
+    if (me !== turn) return;
+    if (!cut) { $('.pad').innerHTML = '<p>Não consegui separar o carro nesta foto. Usa a foto inteira.</p>'; return; }
+    const b = await createImageBitmap(cut); if (me !== turn) return;
+    c.width = b.width; c.height = b.height; g.drawImage(b, 0, 0); past.length = 0; $('#undo').disabled = true; $('.pad').replaceChildren(c); $('#ok').disabled = false;
+  };
+  $('#redo').onclick = () => load(true);
+  $('#undo').onclick = () => { if (past.length) g.putImageData(past.pop(), 0, 0); $('#undo').disabled = !past.length; };
+  let last = null;
+  const at = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * c.width, (e.clientY - r.top) / r.height * c.height]; };
+  const rub = (p) => { g.save(); g.globalCompositeOperation = 'destination-out'; g.lineCap = 'round'; g.lineWidth = c.width * $('#size').value / 100; g.beginPath(); g.moveTo(...last); g.lineTo(p[0] + 0.01, p[1]); g.stroke(); g.restore(); last = p; };
+  c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); past.push(g.getImageData(0, 0, c.width, c.height)); if (past.length > 10) past.shift(); $('#undo').disabled = false; last = at(e); rub(last); };
+  c.onpointermove = (e) => { if (last) rub(at(e)); };
+  c.onpointerup = c.onpointercancel = () => { last = null; };
+  $('#ok').onclick = async () => {
+    const d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+    for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (d[(y * c.width + x) * 4 + 3] > 40) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 2); y1 = Math.max(y1, y + 2); }
+    if (x1 - x0 < 40 || y1 - y0 < 20) return toast('Apagaste o carro todo. Usa Desfazer.');
+    const o = Object.assign(document.createElement('canvas'), { width: x1 - x0, height: y1 - y0 }); o.getContext('2d').drawImage(c, -x0, -y0);
+    await keep({ cut: await toBlob(o), tint: tintOf(o), cutTried: true, usePhoto: false });
+  };
+  load(false);
+}
+
 /* ---------- Definições ---------- */
 function settings() {
   const key = conf.get('key'), model = conf.get('model') || DEFAULT_MODEL, b = +conf.get('backup');
-  view.innerHTML = top('Definições', '', 'garagem') +
-    `<h2 style="margin-top:0">Chave do Gemini</h2><p>Cria uma chave gratuita no <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, sem associar cartão. Fica só neste telemóvel e nunca entra na cópia de segurança.</p><label>Chave<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>Modelo de IA<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="p">Verificar e guardar</button>
-    <h2>Cópia de segurança</h2><p>A garagem vive só neste telemóvel. Guarda uma cópia de vez em quando, por exemplo no Google Drive.</p><p class="mut">${b ? 'Última cópia: ' + date(b) : 'Ainda não fizeste nenhuma cópia.'}</p><div class="stack"><button id="exp"${finds.length + pending.length ? '' : ' disabled'}>Guardar cópia</button><button id="imp">Recuperar de uma cópia</button><input id="file" type="file" hidden></div>
+  view.innerHTML = top('Definições', '') +
+    `<div class="body" style="padding-bottom:32px"><h2 style="margin-top:0">Chave do Gemini</h2><p>Cria uma chave gratuita no <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, sem associar cartão. Fica só neste telemóvel e nunca entra na cópia de segurança.</p><label>Chave<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>Modelo de IA<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="btn y">Verificar e guardar</button>
+    <h2>Cópia de segurança</h2><p>O teu stand vive só neste telemóvel. Guarda uma cópia de vez em quando, por exemplo no Google Drive.</p><p class="mut">${b ? 'Última cópia: ' + date(b) : 'Ainda não fizeste nenhuma cópia.'}</p><div class="stack"><button id="exp" class="btn k"${finds.length + pending.length ? '' : ' disabled'}>Guardar cópia</button><button id="imp" class="btn">Recuperar de uma cópia</button><input id="file" type="file" hidden></div>
     <h2>Privacidade</h2><p>As caras e as matrículas são tapadas no telemóvel, antes de a foto ser guardada ou enviada. A foto tapada vai para a Google, que no plano gratuito a pode usar para melhorar os seus produtos.</p><p id="det" class="mut">A verificar o detetor…</p>
-    <h2>Apagar</h2><button id="wipe" class="danger">Apagar toda a garagem</button>`;
+    <h2>Apagar</h2><button id="wipe" class="btn danger">Apagar todos os carros</button></div>`;
   $('#model').onchange = (e) => conf.set('model', e.target.value);
   $('#check').onclick = async (e) => {
     const k = $('#key').value.trim(), btn = e.target; if (!k) { conf.set('key', ''); return toast('Chave removida.'); }
@@ -278,25 +394,25 @@ function settings() {
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return; e.target.value = ''; $('#imp').disabled = true; $('#imp').textContent = 'A recuperar…';
     try { const r = await importAll(f); toast(`Recuperei ${many(r.n, 'scan', 'scans')}.${r.bad ? ` ${many(r.bad, 'linha danificada ignorada', 'linhas danificadas ignoradas')}.` : ''}`); } catch (x) { toast(x.message || 'Não consegui ler a cópia.'); }
-    urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); await refresh(); if (location.hash === '#definicoes') settings();
+    forgetAll(); await refresh(); cutOld(); if (location.hash === '#definicoes') settings();
   };
   let armed; $('#wipe').onclick = async (e) => {
-    if (!armed) { armed = true; e.target.textContent = 'Toca outra vez: apaga tudo, sem volta'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar toda a garagem'; }, 5000); return; }
-    await wipe(); urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); await refresh(); toast('Garagem apagada.'); settings();
+    if (!armed) { armed = true; e.target.textContent = 'Toca outra vez: apaga tudo, sem volta'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar todos os carros'; }, 5000); return; }
+    await wipe(); forgetAll(); await refresh(); toast('Stand apagado.'); settings();
   };
-  warmUp().then(() => 'Detetor de caras e matrículas pronto, mesmo sem internet.', () => 'O detetor de caras e matrículas ainda não foi descarregado. Liga-te à internet e volta aqui.').then((t) => { if ($('#det')) $('#det').textContent = t; });
+  warmUp().then(() => { if ($('#det')) $('#det').textContent = 'Detetor pronto. A descarregar o recorte dos carros…'; return warmCut(); }).then(() => 'Detetor e recorte prontos, mesmo sem internet.', () => 'Falta descarregar o detetor ou o recorte. Liga-te à internet e volta aqui.').then((t) => { if ($('#det')) $('#det').textContent = t; });
 }
 
 /* ---------- Navegação ---------- */
 function route() {
-  turn++; stopCam(); document.body.classList.remove('cam');
+  turn++; stopCam(); document.body.classList.remove('on-stage'); themeOf();
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  const tab = { marca: 'caderneta', scan: 'scan', caderneta: 'caderneta' }[page] || 'garagem';
-  document.querySelectorAll('#tabs a').forEach((a) => a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  ({ garagem: garage, caderneta: album, marca: () => brandPage(arg), scan, foto: () => photo(arg), carta: () => card(arg), definicoes: settings }[page] || garage)();
+  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || garage)();
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
+addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length) fit(n); horizon(s); } });
 document.addEventListener('visibilitychange', () => { if (location.hash !== '#scan') return; if (document.hidden) { if (stream) { stopCam(); view.dataset.paused = 1; } } else if (view.dataset.paused) { delete view.dataset.paused; route(); } });
-try { await refresh(); route(); } catch { view.innerHTML = '<div class="box" style="margin-top:24px"><h2>Não consigo abrir a garagem</h2><p>O Chrome está a bloquear o armazenamento deste site. Sai do modo anónimo ou liberta espaço, e volta a abrir a app.</p></div>'; }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => setTimeout(() => warmUp().catch(() => {}), 1500)).catch(() => {});
+try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>Não consigo abrir o stand</h2><p>O Chrome está a bloquear o armazenamento deste site. Sai do modo anónimo ou liberta espaço, e volta a abrir a app.</p></div>'; }
+const start = () => setTimeout(() => warmUp().then(warmCut).then(cutOld).catch(() => {}), 1500);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(start, start); else start();

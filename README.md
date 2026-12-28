@@ -11,6 +11,7 @@ It installs on Android from Chrome and needs no server.
 - Has points, levels, weekly missions, achievements and cards that go from Bronze to Diamond.
 - Shows your progress in a car park with one floor per brand.
 - Has a profile with your name and an avatar: a drawn one or your own photo.
+- Has an album with one page per brand and every model on it: a star marks the ones you have, and the frame colour is the rarity.
 - Works offline: photos wait in a queue to be identified later.
 
 ## Rules of the game

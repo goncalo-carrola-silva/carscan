@@ -128,17 +128,39 @@ function garage() {
 function park() {
   const has = new Set(cards.filter((c) => c.cat).map((c) => c.key)), extra = cards.filter((c) => !c.cat), only = conf.get('floors') !== 'all' && has.size > 0;
   const rows = BRANDS.map((b, i) => ({ b, no: i + 1, n: b.models.filter((m) => has.has(m.key)).length }));
+  // Abre na última folha vista; da primeira vez, numa marca que já tenha carros
+  const open_ = BRANDS.find((b) => b.id === conf.get('page'))?.id || (rows.find((r) => r.n) || rows[0]).b.id;
   view.innerHTML = top('Car park', '', `${has.size}/${MODELS.length}`, `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = MODELS.filter((m) => m.rarity === r), n = t.filter((m) => has.has(m.key)).length; return `<div class="rr"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span></div>`; }).join('')}</div>`) +
-    `<div class="body"><div class="seg"><button data-s="mine" aria-pressed="${only}">With cars (${rows.filter((r) => r.n).length})</button><button data-s="all" aria-pressed="${!only}">All floors</button></div>` +
+    `<div class="body"><a class="btn y" style="margin-bottom:18px" href="#piso/${encodeURIComponent(open_)}">Open the album</a><div class="seg"><button data-s="mine" aria-pressed="${only}">With cars (${rows.filter((r) => r.n).length})</button><button data-s="all" aria-pressed="${!only}">All floors</button></div>` +
     rows.filter((r) => !only || r.n).map(({ b, no, n }) => `<a class="floor-row" href="#piso/${encodeURIComponent(b.id)}"><span class="no">${no}</span><b>${esc(b.make)}</b><span class="q">${n}/${b.models.length}</span><div class="lots" aria-hidden="true">${b.models.map((m) => `<i${has.has(m.key) ? ' class="on"' : ''}></i>`).join('')}</div></a>`).join('') +
     (extra.length ? `<h2>Off the list</h2><p class="mut">Special finds with no reserved spot.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
   view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
 const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${small(f)}" alt="" loading="lazy" decoding="async">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
-function floor(bid) {
+/* ---------- A caderneta: uma folha por marca ---------- */
+const STAR = '<svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.600l2.900 6 6.500.9-4.700 4.600 1.100 6.500L12 17.500l-5.800 3.100 1.100-6.500L2.600 9.500l6.500-.9z"/></svg>';
+let flip = '';
+const turnTo = (b, dir) => { if (!b) return; flip = dir; location.replace('#piso/' + encodeURIComponent(b.id)); };
+function leaf(bid) {
   const k = BRANDS.findIndex((x) => x.id === bid), b = BRANDS[k]; if (!b) return go('parque');
-  const map = new Map(cards.map((c) => [c.key, c])), n = b.models.filter((m) => map.has(m.key)).length, left = b.models.length - n;
-  view.innerHTML = top(b.make, 'parque', `${n}/${b.models.length}`) + `<div class="body"><p class="mut">Floor ${k + 1}. ${left ? `${many(left, 'free spot', 'free spots')}.` : 'Full house!'}</p><div class="bays">${b.models.map((m) => map.has(m.key) ? bay(map.get(m.key)) : `<div class="bay">${shape(m.shape)}${esc(m.name)}<small>${RARITY[m.rarity]}</small></div>`).join('')}</div></div>${dock}`;
+  conf.set('page', b.id);
+  const map = new Map(cards.map((c) => [c.key, c])), extra = cards.filter((c) => !c.cat && c.key.split('|')[0] === b.id), prev = BRANDS[k - 1], next = BRANDS[k + 1];
+  // Um clássico ou uma versão especial pode ter subido a raridade do carro apanhado
+  const slots = [...b.models.map((m) => ({ c: map.get(m.key), name: m.name, shape: m.shape, r: map.get(m.key)?.rarity || m.rarity })), ...extra.map((c) => ({ c, name: nameOf(c), r: c.rarity }))];
+  const n = b.models.filter((m) => map.has(m.key)).length, rs = [1, 2, 3, 4, 5].filter((r) => slots.some((s) => s.r === r));
+  const inner = (s) => `<span class="im">${s.c ? `<img src="${small(face(s.c))}" alt="" loading="lazy" decoding="async" draggable="false">` : shape(s.shape)}</span>${STAR}<b>${esc(s.name)}</b>`;
+  view.innerHTML = `<section class="album"><div class="bar">${back('parque')}<span>Page ${k + 1} of ${BRANDS.length}</span><span class="sp"></span><a class="ico" href="#scan" aria-label="Catch a car">${CAM}</a></div>
+    <div class="leaf ${flip}"><div class="t"><h1>${esc(b.make)}</h1><div class="n" aria-label="${n} of ${b.models.length} caught">${n}/${b.models.length}</div></div>
+    <ul class="key" aria-label="Frame colours">${rs.map((r) => `<li class="k${r}"><i></i>${RARITY[r]}</li>`).join('')}</ul>
+    <div class="stickers">${slots.map((s) => s.c ? `<a class="stk has k${s.r}" href="${link(s.c)}" draggable="false" aria-label="${esc(s.name)}, ${RARITY[s.r]}, caught">${inner(s)}</a>` : `<div class="stk k${s.r}" role="img" aria-label="${esc(s.name)}, ${RARITY[s.r]}, not caught yet">${inner(s)}</div>`).join('')}</div></div></section>
+    <div class="dock turn"><button class="btn" id="pv"${prev ? ` aria-label="Previous page: ${esc(prev.make)}"` : ' disabled'}>${prev ? `${BACK}<span>${esc(prev.make)}</span>` : 'First page'}</button><button class="btn fwd" id="nx"${next ? ` aria-label="Next page: ${esc(next.make)}"` : ' disabled'}>${next ? `<span>${esc(next.make)}</span>${BACK}` : 'Last page'}</button></div>`;
+  flip = '';
+  $('#pv').onclick = () => turnTo(prev, 'prev'); $('#nx').onclick = () => turnTo(next, 'next');
+  const el = $('.leaf'); let from = null, moved = false;
+  el.onpointerdown = (e) => { from = [e.clientX, e.clientY]; moved = false; };
+  el.onpointercancel = () => { from = null; };
+  el.onpointerup = (e) => { if (!from) return; const dx = e.clientX - from[0], dy = e.clientY - from[1]; from = null; if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return; moved = true; turnTo(dx < 0 ? next : prev, dx < 0 ? 'next' : 'prev'); };
+  el.addEventListener('click', (e) => { if (moved) { e.preventDefault(); moved = false; } }, true);
 }
 /* ---------- Nível, missões e conquistas ---------- */
 function gamePage() {
@@ -378,7 +400,7 @@ function card(key, fid) {
   document.body.classList.add('on-stage'); current = key;
   const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
   const rows = [['Estimated price', span(f.priceMin, f.priceMax, '€')], ['Colour', f.color], ['Generation', f.generation], ['Body', f.body], ['Years', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom}–${f.yearTo}`)], ['Power', f.powerMin && span(hp(f.powerMin), hp(f.powerMax)) + ' hp'], ['Engines', f.engines], ['Fuel', f.fuel], ['Found', date(f.at)], ['Points from this scan', String(game.log.get(f.id)?.gain ?? 0)]].filter((x) => x[1]);
-  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('stand')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">${esc(c.cat.make)} floor</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
+  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('stand')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Album page</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
     (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Photo from ${date(x.at)}"><img src="${small(x)}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : '') +
     `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">These are AI estimates based on the photo${f.priceAt ? `, made on ${date(f.priceAt)}` : ''}. The price is for a typical used one in Portugal, not for this exact car.</p><div class="stack"><div class="two"><button id="swap" class="btn w">Change model</button><button id="lens" class="btn">2nd opinion</button></div><button id="edit" class="btn">Edit details</button><button id="est" class="btn">${f.priceMin ? 'Estimate again' : 'Ask the AI for details'}</button><button id="rm" class="btn quiet danger">Delete this scan</button></div></div>`;
   const st = $('.stage'); fit($('.name')); horizon(st);
@@ -499,7 +521,7 @@ function settings() {
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage');
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
+  ({ parque: park, caderneta: park, piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }

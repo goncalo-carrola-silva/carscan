@@ -69,15 +69,12 @@ export function guesses(list, limit = 3) {
   return [...seen.values()].slice(0, limit);
 }
 
-// Duvidoso: leituras diferentes, confiança baixa ou modelo fora do catálogo.
-export function doubt(first, second) {
-  const a = first?.[0], b = second?.[0];
+// Só há dúvida abaixo dos 90% de certeza.
+export const SURE = 90;
+export function doubt(list) {
+  const a = list?.[0];
   if (!a) return 'A IA não reconheceu nenhum carro.';
-  if (!b) return 'Só foi possível fazer uma das duas leituras.';
-  if (a.key !== b.key) return 'As duas leituras deram modelos diferentes.';
-  if (!(a.confidence >= 75)) return 'A IA tem pouca certeza.';
-  if (!a.cat) return 'Este modelo não está no catálogo.';
-  return '';
+  return a.confidence >= SURE ? '' : `A IA só tem ${+a.confidence || 0}% de certeza.`;
 }
 
 // Clássico: 30 anos ou mais, a contar do ano mais recente possível.

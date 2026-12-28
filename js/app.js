@@ -23,7 +23,14 @@ const go = (h) => { if (location.hash === '#' + h) route(); else location.hash =
 const urls = new Map();
 const urlOf = (k, blob) => { const u = urls.get(k); if (u?.blob === blob) return u.url; if (u) URL.revokeObjectURL(u.url); const url = URL.createObjectURL(blob); urls.set(k, { blob, url }); return url; };
 const src = (f) => urlOf(f.id, f.photo);
-const forget = (i) => { if (urls.has(i)) { URL.revokeObjectURL(urls.get(i).url); urls.delete(i); } };
+// Miniaturas para as listas: abrir dezenas de fotos inteiras deixava a app lenta
+const small = (f) => (f.thumb ? urlOf(f.id + ':t', f.thumb) : src(f));
+async function shrink(blob, w = 360) {
+  const b = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }), c = Object.assign(document.createElement('canvas'), { width: b.width, height: b.height });
+  c.getContext('2d').drawImage(b, 0, 0); b.close();
+  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
+}
+const forget = (i) => { for (const k of [i, i + ':t']) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k).url); urls.delete(k); } };
 const forgetAll = () => { urls.forEach((u) => URL.revokeObjectURL(u.url)); urls.clear(); };
 // O scan que representa a carta: o mais recente entre os mais raros
 const face = (c) => c.finds.findLast((f) => rarityOf(f) === c.rarity) || c.finds.at(-1);
@@ -81,7 +88,7 @@ function garage() {
     const st = $('.stage'); paint(st, null, 0); horizon(st); themeOf(st); return;
   }
   const list = [...cards].sort((a, b) => b.last - a.last); let i = Math.max(0, list.findIndex((c) => c.key === current));
-  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar()}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${src(f)}" alt="" loading="lazy"></button>`; }).join('')}</div>${note}${shoot}</section>`;
+  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar()}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${small(f)}" alt="" loading="lazy" decoding="async"></button>`; }).join('')}</div>${note}${shoot}</section>`;
   const st = $('.stage'), car = $('.car'), thumbs = [...view.querySelectorAll('[data-n]')];
   const show = (n, dir) => {
     if (n < 0 || n >= list.length) return;
@@ -114,7 +121,7 @@ function park() {
     (extra.length ? `<h2>Fora do catálogo</h2><p class="mut">Descobertas especiais que não têm lugar marcado.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
   view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
-const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${src(f)}" alt="" loading="lazy">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
+const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${small(f)}" alt="" loading="lazy" decoding="async">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
 function floor(bid) {
   const k = BRANDS.findIndex((x) => x.id === bid), b = BRANDS[k]; if (!b) return go('parque');
   const map = new Map(cards.map((c) => [c.key, c])), n = b.models.filter((m) => map.has(m.key)).length, left = b.models.length - n;
@@ -140,10 +147,11 @@ const stopCam = () => { stream?.getTracks().forEach((t) => t.stop()); stream = n
 async function scan() {
   if (!conf.get('key')) toast('Podes fotografar já, mas só identificas depois de juntares a chave.');
   view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"><video playsinline muted></video><div class="guide"></div></div><p class="tip">Estaciona o carro inteiro dentro das linhas.</p><div class="zoom" hidden><input type="range" aria-label="Zoom"></div><button class="shutter" aria-label="Tirar fotografia" disabled></button></section>`;
+  warmUp().catch(() => {}); connect();
   const me = turn, video = $('video'), btn = $('.shutter'), txt = $('.tip');
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotSupported' });
-    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     if (me !== turn) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s; video.srcObject = s; await video.play();
     if (me !== turn) return;
@@ -160,11 +168,33 @@ async function scan() {
   }
   btn.onclick = () => {
     // Guarda exatamente a zona 4:3 que se vê no ecrã
-    const W = video.videoWidth, H = video.videoHeight, w = Math.min(W, H * 4 / 3), h = w * 3 / 4, k = Math.min(1, 1600 / w);
+    const W = video.videoWidth, H = video.videoHeight, w = Math.min(W, H * 4 / 3), h = w * 3 / 4, k = Math.min(1, 1440 / w);
     const c = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) });
     c.getContext('2d').drawImage(video, (W - w) / 2, (H - h) / 2, w, h, 0, 0, c.width, c.height);
-    stopCam(); review(c, me);
+    shoot(c, me);
   };
+}
+// Abre já a ligação à Google, para o pedido não perder tempo com isso
+const connect = () => { if (!$('link[rel=preconnect]')) document.head.append(Object.assign(document.createElement('link'), { rel: 'preconnect', href: 'https://generativelanguage.googleapis.com', crossOrigin: 'anonymous' })); };
+const clock = { start: 0, faces: 0 };
+// Tira a foto, tapa as caras e segue logo para a identificação
+async function shoot(c, me) {
+  clock.start = performance.now(); navigator.vibrate?.(25);
+  $('.finder').replaceChildren(c); $('.tip').innerHTML = '<span class="spin" style="vertical-align:-5px"></span> A tapar caras…'; $('.shutter').style.visibility = 'hidden'; $('.zoom').hidden = true; stopCam();
+  if (conf.get('review')) return review(c, me);
+  let faces; try { faces = await findFaces(c); } catch { if (me === turn) review(c, me); return; }
+  if (me !== turn) return;
+  const g = c.getContext('2d'); for (const b of faces) hide(g, b);
+  clock.faces = performance.now() - clock.start;
+  await submit(c);
+}
+async function submit(c) {
+  const k = Math.min(1, 1280 / c.width), o = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * k), height: Math.round(c.height * k) });
+  o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
+  const photo = await new Promise((r) => o.toBlob(r, 'image/jpeg', 0.86)), p = { id: id(), at: Date.now(), photo };
+  if (conf.get('key')) read(p);
+  try { await put('pending', p); } catch { toast('Não consegui guardar a foto. O telemóvel pode estar sem espaço.'); return go('scan'); }
+  navigator.storage?.persist?.(); pending.unshift(p); location.replace('#foto/' + p.id);
 }
 async function review(orig, me) {
   view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"></div><p class="tip" role="status"><span class="spin" style="vertical-align:-5px"></span> A tapar caras…</p><div class="acts"><button class="btn" id="again">Repetir</button><button id="send" class="btn y" disabled>Que carro é?</button></div></section>`;
@@ -186,73 +216,100 @@ async function review(orig, me) {
   }
   draw(); label();
   $('#send').disabled = false;
-  $('#send').onclick = async (e) => {
-    e.target.disabled = true;
-    const k = Math.min(1, 1280 / c.width), o = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * k), height: Math.round(c.height * k) });
-    o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
-    const photo = await new Promise((r) => o.toBlob(r, 'image/jpeg', 0.86));
-    try { const p = { id: id(), at: Date.now(), photo }; await put('pending', p); navigator.storage?.persist?.(); await refresh(); location.replace('#foto/' + p.id); }
-    catch { e.target.disabled = false; toast('Não consegui guardar a foto. O telemóvel pode estar sem espaço.'); }
-  };
+  $('#send').onclick = async (e) => { e.target.disabled = true; clock.start = performance.now(); clock.faces = 0; await submit(c); };
 }
 
 /* ---------- Identificar e confirmar ---------- */
-const busy = new Map();
-const read = (p) => { if (!busy.has(p.id)) busy.set(p.id, identify(p.photo).then(async (r) => { p.result = r; if (pending.some((x) => x.id === p.id)) await put('pending', p); return r; }).finally(() => busy.delete(p.id))); return busy.get(p.id); };
+const busy = new Map(), sheets = new Map();
+function read(p) {
+  if (!busy.has(p.id)) {
+    const t = performance.now(), job = identify(p.photo).then(async (r) => {
+      p.result = r;
+      conf.set('perf', JSON.stringify({ faces: clock.faces, ai: performance.now() - t, all: clock.start ? performance.now() - clock.start : 0 }));
+      clock.start = 0;
+      if (pending.some((x) => x.id === p.id)) put('pending', p).catch(() => {});
+      return r;
+    });
+    job.catch(() => {}).finally(() => busy.delete(p.id)); busy.set(p.id, job);
+  }
+  return busy.get(p.id);
+}
+// A ficha começa a ser pedida assim que há um palpite, enquanto confirmas
+function sheet(p, make, model) {
+  const k = p.id + '|' + make + '|' + model;
+  if (!sheets.has(k)) { const job = details(make, model, p.photo); job.catch(() => sheets.delete(k)); sheets.set(k, job); }
+  return sheets.get(k);
+}
+async function second(f) {
+  const file = new File([f.photo], 'carro.jpg', { type: 'image/jpeg' });
+  toast('No menu, escolhe a app Google ou o Lens.');
+  try { if (!navigator.canShare?.({ files: [file] })) throw 0; await navigator.share({ files: [file] }); }
+  catch (e) { if (e?.name === 'AbortError') return; Object.assign(document.createElement('a'), { href: src(f), download: 'carro.jpg' }).click(); toast('Guardei a foto nas Transferências. Abre-a no Google Lens.'); }
+}
 async function photo(pid) {
   const p = pending.find((x) => x.id === pid), me = turn;
   if (!p) return go('');
-  const head = `${top('Que carro é este?', '')}<img class="wide" src="${src(p)}" alt="A tua fotografia"><div class="body" style="padding-bottom:32px">`;
+  const head = `${top('Que carro é este?', '')}<img class="wide" src="${src(p)}" alt="A tua fotografia"><div class="body" style="padding-bottom:0">`;
   const remove = async () => { await del('pending', p.id); forget(p.id); await refresh(); toast('Foto apagada.'); go(''); };
   if (!p.result) {
     view.innerHTML = head + '<p role="status" style="display:flex;gap:12px;align-items:center;font-size:20px;font-weight:700"><span class="spin"></span>A identificar…</p>';
     try { await read(p); } catch (e) {
       if (me !== turn) return;
-      view.innerHTML = head + `<div class="warn"><h3>Ainda não deu</h3><p>${esc(e.message)}</p><p>A foto fica guardada. Podes identificá-la mais tarde.</p></div><div class="stack">${e.kind === 'key' ? '<a class="btn y" href="#definicoes">Abrir Definições</a>' : ''}<button id="retry" class="btn k">Tentar outra vez</button><button id="hand" class="btn">Escolher o modelo à mão</button><button id="rm" class="btn quiet danger">Apagar foto</button></div>`;
-      $('#retry').onclick = () => photo(pid); $('#rm').onclick = remove; $('#hand').onclick = () => picker(head, (m, y) => save(p, m, null, ''), () => photo(pid));
+      view.innerHTML = head + `<div class="warn"><h3>Ainda não deu</h3><p>${esc(e.message)}</p><p>A foto fica guardada. Podes identificá-la mais tarde.</p></div><div class="stack">${e.kind === 'key' ? '<a class="btn y" href="#definicoes">Abrir Definições</a>' : ''}<button id="retry" class="btn k">Tentar outra vez</button><div class="two"><button id="hand" class="btn">Escolher à mão</button><button id="lens" class="btn">2.ª opinião</button></div><button id="rm" class="btn quiet danger">Apagar foto</button></div>`;
+      $('#retry').onclick = () => photo(pid); $('#lens').onclick = () => second(p); $('#rm').onclick = remove; $('#hand').onclick = () => picker(head, (m, y) => save(p, m, null, ''), () => photo(pid));
       return;
     }
     if (me !== turn) return;
   }
-  const { first, second } = p.result, list = guesses(first?.car_found === false ? [] : first?.candidates || []), other = guesses(second?.candidates || []), why = doubt(list, other);
-  if (list.length && other[0] && !list.some((x) => x.key === other[0].key)) list.push(other[0]);
+  // Fotos guardadas pela versão anterior têm a resposta noutro formato
+  const first = p.result.first || p.result, list = guesses(first?.car_found === false ? [] : first?.candidates || []), why = doubt(list);
+  if (list.length) sheet(p, list[0].cat?.make || list[0].make, list[0].cat?.name || list[0].model).catch(() => {});
   let sel = 0;
-  const share = async () => {
-    const f = new File([p.photo], 'carro.jpg', { type: 'image/jpeg' });
-    try { if (!navigator.canShare?.({ files: [f] })) throw 0; await navigator.share({ files: [f] }); }
-    catch (e) { if (e?.name === 'AbortError') return; const a = Object.assign(document.createElement('a'), { href: src(p), download: 'carro.jpg' }); a.click(); toast('Guardei a foto nas Transferências. Abre-a no Google Lens.'); }
-  };
-  const ask = `<button id="lens"${why ? ' class="btn k"' : ' class="btn quiet"'}>Pedir segunda opinião</button>`;
+  const share = () => second(p);
+  const row = `<div class="two"><button id="hand" class="btn">Outro modelo</button><button id="lens" class="btn${why ? ' k' : ''}">2.ª opinião</button></div>`;
   const draw = () => {
-    view.innerHTML = head + (why ? `<div class="warn"><h3>Não tenho a certeza</h3><p>${esc(why)} Confirma antes de o estacionares.</p>${ask}<small style="display:block;margin-top:10px">Escolhe a app Google ou o Lens no menu que abre.</small></div>` : '') +
+    view.innerHTML = head + (why ? `<div class="warn"><h3>Não tenho a certeza</h3><p>${esc(why)} Confirma, escolhe outro modelo ou pede uma 2.ª opinião ao Google Lens.</p></div>` : '') +
       (list.length ? `<div role="radiogroup" aria-label="Palpites" class="stack">${list.map((c, i) => `<button class="pick" role="radio" aria-checked="${i === sel}" data-i="${i}"><b>${esc(c.cat ? full(c.cat.make, c.cat.name) : full(c.make, c.model))}</b><span>${+c.confidence || 0}%</span><small>${esc([c.version, c.generation, c.year_from && `${c.year_from} a ${c.year_to}`, c.cat ? '' : 'fora do catálogo'].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>` : '<p>Não reconheci nenhum carro nesta foto.</p>') +
-      `<div class="stack">${list.length ? '<button id="ok" class="btn y big">É este. Abrir o portão</button>' : ''}<button id="hand" class="btn">É outro modelo</button>${why ? '' : ask}<button id="rm" class="btn quiet danger">Apagar foto</button></div>`;
+      `<button id="rm" class="btn quiet danger">Apagar foto</button><div class="fix">${list.length ? '<button id="ok" class="btn y big">É este. Abrir o portão</button>' : ''}${row}</div>`;
     view.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { sel = +b.dataset.i; const y = scrollY; draw(); scrollTo(0, y); $(`[data-i="${sel}"]`).focus({ preventScroll: true }); });
     $('#lens').onclick = share; $('#rm').onclick = remove;
     $('#hand').onclick = () => picker(head, (m) => save(p, m, null, why), draw);
-    if ($('#ok')) $('#ok').onclick = (e) => { e.target.disabled = true; const c = list[sel]; save(p, { key: c.key, make: c.cat?.make || c.make, model: c.cat?.name || c.model }, c.year_from ? { color: first.color, fuel_visible: first.fuel_visible, ...c } : null, why); };
+    if ($('#ok')) $('#ok').onclick = (e) => { e.target.disabled = true; const c = list[sel]; save(p, { key: c.key, make: c.cat?.make || c.make, model: c.cat?.name || c.model }, { color: first.color, ...c }, why); };
   };
   draw();
 }
 const pos = (v) => (Number.isFinite(+v) && +v > 0 ? Math.round(+v) : 0);
+// Não deixa que um campo vazio da ficha apague o que já se sabia
+const clean = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v));
 const range = (a, b) => { a = pos(a); b = pos(b); return a && b && a > b ? [b, a] : [a || b, b || a]; };
 function facts(d) {
   const [yearFrom, yearTo] = range(d?.year_from, d?.year_to), [powerMin, powerMax] = range(d?.power_min_cv, d?.power_max_cv), [priceMin, priceMax] = range(d?.price_min_eur, d?.price_max_eur), t = (s, n = 80) => String(s || '').trim().slice(0, n);
   return { generation: t(d?.generation), version: t(d?.version), color: t(d?.color), fuel: t(d?.fuel_visible), body: t(d?.body), engines: t(d?.engines, 300), yearFrom, yearTo, powerMin, powerMax, priceMin, priceMax, priceAt: priceMin ? Date.now() : 0, aiRarity: pos(d?.rarity) };
+}
+// Completa em segundo plano as fichas que ficaram por preencher
+async function fill(f) {
+  try {
+    const d = await sheet(f, f.make, f.model), now = finds.find((x) => x.id === f.id);
+    if (!now || now.key !== f.key) return;
+    const old = { color: now.color, version: now.version, year_from: now.yearFrom, year_to: now.yearTo, rarity: now.aiRarity, generation: now.generation };
+    Object.assign(now, facts({ ...d, ...clean(old) }), { needs: false });
+    await put('finds', now); await refresh();
+    const [page, arg] = location.hash.slice(1).split('/');
+    if (page === 'carro' && decodeURIComponent(arg || '') === now.key && $('.sheet')) { const y = scrollY; card(now.key, now.id); scrollTo(0, y); }
+  } catch { /* fica marcada e tenta-se na próxima abertura */ }
 }
 async function save(p, m, d, why) {
   const me = ++turn;
   document.body.classList.add('on-stage'); scrollTo(0, 0);
   view.innerHTML = `<section class="stage enter">${BG}<div class="door"><p role="status"><span class="spin"></span><span id="say">A abrir o portão…</span></p></div></section>`;
   const st = $('.stage'); paint(st, null, 1);
-  if (!d) {
-    $('#say').textContent = 'A preencher a ficha…';
-    try { d = await details(m.make, m.model, p.photo); } catch { toast('Ficou sem detalhes. Podes pedi-los mais tarde na ficha.'); }
-  }
-  const f = { id: p.id, at: p.at, photo: p.photo, ...m, ...facts(d), confidence: pos(d?.confidence), doubt: why };
+  // Se a ficha já chegou, usa-a; senão o portão abre na mesma e ela preenche-se depois
+  const full_ = await Promise.race([sheet(p, m.make, m.model).catch(() => null), new Promise((r) => setTimeout(r, d ? 250 : 2500))]);
+  const f = { id: p.id, at: p.at, photo: p.photo, ...m, ...facts({ ...d, ...clean(full_), color: d?.color || full_?.color }), confidence: pos(d?.confidence), doubt: why, needs: !full_, thumb: await shrink(p.photo).catch(() => null) };
   const before = cards.find((c) => c.key === f.key), was = before?.rarity || 0, vers = before?.versions.length || 0, old = game, oldTier = before ? tierOf(before.finds.length).i : 0;
   try { await put('finds', f); await del('pending', p.id); } catch { toast('Não consegui guardar. O telemóvel pode estar sem espaço.'); return route(); }
   await refresh();
+  if (f.needs) fill(f);
   if (me !== turn) return;
   const c = cards.find((x) => x.key === f.key), b = c.cat && BRANDS.find((x) => x.make === c.cat.make), n = b ? b.models.filter((x) => cards.some((y) => y.key === x.key)).length : 0, left = b ? b.models.length - n : 0;
   current = c.key;
@@ -271,10 +328,10 @@ async function save(p, m, d, why) {
     ...(game.level > old.level ? [{ cls: 'lvup', mark: game.level, kind: 'Subiste de nível', name: game.title, text: `Nível ${game.level + 1} daqui a ${eur(game.to - game.xp)} pontos` }] : [])];
   await $('.car img').decode?.().catch(() => {});
   requestAnimationFrame(() => $('.door')?.classList.add('up'));
-  setTimeout(() => $('.door.up')?.remove(), 1400);
+  setTimeout(() => $('.door.up')?.remove(), 900);
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  if (!calm && gained > 0) { const e = $('#pts'), t0 = performance.now() + 1500; e.textContent = '+0'; const tick = (t) => { if (!e.isConnected) return; const k = Math.min(1, Math.max(0, (t - t0) / 700)); e.textContent = '+' + Math.round(gained * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-  setTimeout(() => { if (me === turn) award(prizes); }, calm ? 600 : 2900);
+  if (!calm && gained > 0) { const e = $('#pts'), t0 = performance.now() + 750; e.textContent = '+0'; const tick = (t) => { if (!e.isConnected) return; const k = Math.min(1, Math.max(0, (t - t0) / 550)); e.textContent = '+' + Math.round(gained * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+  setTimeout(() => { if (me === turn) award(prizes); }, calm ? 500 : 1600);
 }
 const wheel = (mark, cls = '') => `<div class="wheel ${cls}" aria-hidden="true"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" class="ty"/><circle cx="50" cy="50" r="37" class="rm"/>${[0, 72, 144, 216, 288].map((a) => `<path d="M43 50L40 12Q50 9 60 12L57 50Z" class="sp" transform="rotate(${a} 50 50)"/>`).join('')}<circle cx="50" cy="50" r="19" class="hb"/></svg><b${String(mark).length > 3 ? ' class="s"' : ''}>${esc(mark)}</b></div>`;
 function award(list) {
@@ -309,12 +366,12 @@ function card(key, fid) {
   const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
   const rows = [['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Geração', f.generation], ['Carroçaria', f.body], ['Anos', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)], ['Pontos deste scan', String(game.log.get(f.id)?.gain ?? 0)]].filter((x) => x[1]);
   view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
-    (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${src(x)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') +
-    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><button id="edit" class="btn w">Corrigir dados</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
+    (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${small(x)}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : '') +
+    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><div class="two"><button id="swap" class="btn w">Mudar modelo</button><button id="lens" class="btn">2.ª opinião</button></div><button id="edit" class="btn">Corrigir dados</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
   const st = $('.stage'); for (const e of [st, $('.sheet')]) paint(e, f, r); $('.sheet').style.setProperty('--low', 'oklch(.3 calc(var(--c)*.75) var(--h))');
   themeOf(st); fit($('.name')); horizon(st);
   view.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => card(key, b.dataset.f));
-  $('#edit').onclick = () => edit(f);
+  $('#edit').onclick = () => edit(f); $('#lens').onclick = () => second(f); $('#swap').onclick = () => swap(f, () => card(key, f.id));
   $('#est').onclick = async (e) => {
     const me = turn; e.target.disabled = true; e.target.textContent = 'A perguntar…';
     try { Object.assign(f, facts(await details(f.make, f.model, f.photo))); await put('finds', f); await refresh(); toast('Ficha atualizada.'); } catch (x) { toast(x.message); }
@@ -325,12 +382,20 @@ function card(key, fid) {
     await del('finds', f.id); forget(f.id); await refresh(); toast('Scan apagado.'); cards.some((x) => x.key === key) ? card(key) : go('');
   };
 }
+function swap(f, back_) {
+  turn++; document.body.classList.remove('on-stage'); themeOf(); scrollTo(0, 0);
+  picker(top('Mudar modelo', link(f).slice(1)) + '<div class="body" style="padding-bottom:32px">', async (m) => {
+    // Os dados antigos eram de outro carro: guarda só a cor e pede uma ficha nova
+    Object.assign(f, facts({ color: f.color }), m, { confidence: 0, needs: true });
+    await put('finds', f); await refresh(); history.replaceState(null, '', link(f)); card(f.key, f.id); toast('Modelo mudado. A ficha está a ser preenchida.'); fill(f);
+  }, back_);
+}
 function edit(f) {
   document.body.classList.remove('on-stage'); themeOf(); scrollTo(0, 0);
   const head = top('Corrigir dados', link(f).slice(1)) + '<div class="body" style="padding-bottom:32px">';
   view.innerHTML = head + `<label>Modelo<button id="model" class="btn">${esc(full(f.make, f.model))}</button></label><form id="fm"><div class="two"><label>Ano, desde<input id="y1" inputmode="numeric" value="${f.yearFrom || ''}"></label><label>até<input id="y2" inputmode="numeric" value="${f.yearTo || ''}"></label></div><p class="mut">Se souberes o ano certo, escreve-o nos dois. Com 30 anos ou mais, o carro ganha o selo de clássico.</p><label>Versão<input id="ve" maxlength="60" value="${esc(f.version)}" placeholder="Ex.: GTI"></label><label>Cor<input id="co" maxlength="40" value="${esc(f.color)}"></label><div class="stack"><button class="btn y">Guardar</button><button type="button" id="no" class="btn quiet">Cancelar</button></div></form>`;
   $('#no').onclick = () => card(f.key, f.id);
-  $('#model').onclick = () => picker(head, async (m) => { Object.assign(f, m); await put('finds', f); await refresh(); history.replaceState(null, '', link(f)); card(f.key, f.id); toast('Modelo corrigido. Usa “Estimar outra vez” para atualizar a ficha.'); }, () => edit(f));
+  $('#model').onclick = () => swap(f, () => edit(f));
   $('#fm').onsubmit = async (e) => {
     e.preventDefault();
     const max = new Date().getFullYear() + 1, ys = ['#y1', '#y2'].map((s) => $(s).value.trim());
@@ -341,13 +406,15 @@ function edit(f) {
 }
 
 /* ---------- Definições ---------- */
+const speed = () => { try { const p = JSON.parse(conf.get('perf')), n = (v) => (v / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' s'; return `<h2>Velocidade do último scan</h2><p>Tapar caras: ${n(p.faces)}<br>Resposta da IA: ${n(p.ai)}${p.all ? `<br><b>Total: ${n(p.all)}</b>` : ''}</p>`; } catch { return ''; } };
 function settings() {
   const key = conf.get('key'), model = conf.get('model') || DEFAULT_MODEL, b = +conf.get('backup');
   view.innerHTML = top('Definições', '') +
     `<div class="body" style="padding-bottom:32px"><h2 style="margin-top:0">Chave do Gemini</h2><p>Cria uma chave gratuita no <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, sem associar cartão. Fica só neste telemóvel e nunca entra na cópia de segurança.</p><label>Chave<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>Modelo de IA<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="btn y">Verificar e guardar</button>
     <h2>Cópia de segurança</h2><p>O teu stand vive só neste telemóvel. Guarda uma cópia de vez em quando, por exemplo no Google Drive.</p><p class="mut">${b ? 'Última cópia: ' + date(b) : 'Ainda não fizeste nenhuma cópia.'}</p><div class="stack"><button id="exp" class="btn k"${finds.length + pending.length ? '' : ' disabled'}>Guardar cópia</button><button id="imp" class="btn">Recuperar de uma cópia</button><input id="file" type="file" hidden></div>
-    <h2>Privacidade</h2><p>As caras são tapadas no telemóvel, antes de a foto ser guardada ou enviada. As matrículas ficam visíveis. A foto vai para a Google, que no plano gratuito a pode usar para melhorar os seus produtos.</p><p id="det" class="mut">A verificar o detetor…</p>
+    <h2>Privacidade</h2><p>As caras são tapadas no telemóvel, antes de a foto ser guardada ou enviada. As matrículas ficam visíveis. A foto vai para a Google, que no plano gratuito a pode usar para melhorar os seus produtos.</p><label style="display:flex;align-items:center;gap:12px;font-size:17px;color:inherit"><input id="rev" type="checkbox" style="width:26px;min-height:26px;flex:none"${conf.get('review') ? ' checked' : ''}>Rever cada foto antes de a enviar (mais lento)</label><p id="det" class="mut">A verificar o detetor…</p>${speed()}
     <h2>Apagar</h2><button id="wipe" class="btn danger">Apagar todos os carros</button></div>`;
+  $('#rev').onchange = (e) => conf.set('review', e.target.checked ? '1' : '');
   $('#model').onchange = (e) => conf.set('model', e.target.value);
   $('#check').onclick = async (e) => {
     const k = $('#key').value.trim(), btn = e.target; if (!k) { conf.set('key', ''); return toast('Chave removida.'); }
@@ -373,7 +440,7 @@ function settings() {
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return; e.target.value = ''; $('#imp').disabled = true; $('#imp').textContent = 'A recuperar…';
     try { const r = await importAll(f); toast(`Recuperei ${many(r.n, 'scan', 'scans')}.${r.bad ? ` ${many(r.bad, 'linha danificada ignorada', 'linhas danificadas ignoradas')}.` : ''}`); } catch (x) { toast(x.message || 'Não consegui ler a cópia.'); }
-    forgetAll(); await refresh(); if (location.hash === '#definicoes') settings();
+    forgetAll(); await refresh(); tidy(); if (location.hash === '#definicoes') settings();
   };
   let armed; $('#wipe').onclick = async (e) => {
     if (!armed) { armed = true; e.target.textContent = 'Toca outra vez: apaga tudo, sem volta'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar todos os carros'; }, 5000); return; }
@@ -394,8 +461,12 @@ addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name');
 document.addEventListener('visibilitychange', () => { if (location.hash !== '#scan') return; if (document.hidden) { if (stream) { stopCam(); view.dataset.paused = 1; } } else if (view.dataset.paused) { delete view.dataset.paused; route(); } });
 try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>Não consigo abrir o stand</h2><p>O Chrome está a bloquear o armazenamento deste site. Sai do modo anónimo ou liberta espaço, e volta a abrir a app.</p></div>'; }
 const start = () => setTimeout(async () => {
-  // Limpa os recortes da versão anterior, que ocupavam espaço
-  for (const f of finds) if ('cut' in f) { delete f.cut; delete f.tint; delete f.cutTried; delete f.usePhoto; await put('finds', f).catch(() => {}); }
   warmUp().catch(() => {});
-}, 1500);
+  await tidy();
+}, 800);
+// Trabalho de fundo: miniaturas em falta, restos de versões antigas e fichas por preencher
+async function tidy() {
+  for (const f of [...finds]) if (!f.thumb || 'cut' in f) { delete f.cut; delete f.tint; delete f.cutTried; delete f.usePhoto; f.thumb ||= await shrink(f.photo).catch(() => null); await put('finds', f).catch(() => {}); }
+  if (navigator.onLine && conf.get('key')) for (const f of finds.filter((x) => x.needs).slice(0, 5)) await fill(f);
+}
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(start, start); else start();

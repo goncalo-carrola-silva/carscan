@@ -6,7 +6,7 @@ Instala-se no Android a partir do Chrome e não precisa de servidor.
 ## O que faz
 
 - Fotografa o carro com uma moldura e tapa caras **no telemóvel**, antes de guardar ou enviar.
-- Identifica o modelo com o Gemini. Lê a foto duas vezes e avisa quando há dúvida.
+- Identifica o modelo com o Gemini. Mostra primeiro o modelo e preenche a ficha em segundo plano.
 - Guarda uma ficha com ano, preço estimado, cor, raridade e potência.
 - Mostra cada carro num cenário da cor da pintura.
 - Tem pontos, níveis, missões semanais, conquistas e cartas que sobem de Bronze a Diamante.
@@ -19,7 +19,7 @@ Instala-se no Android a partir do Chrome e não precisa de servidor.
 - A raridade mede a dificuldade de encontrar o carro em Portugal, não o preço.
 - Com 30 anos ou mais, o carro é clássico e pelo menos Raro.
 - A carta fica com a raridade mais alta que já apanhaste.
-- A segunda opinião é sugerida se as duas leituras derem modelos diferentes, se a confiança for inferior a 75% ou se o modelo não estiver no catálogo.
+- A segunda opinião só é sugerida abaixo dos 90% de certeza, mas pode sempre ser pedida.
 
 ## Dados e chave
 

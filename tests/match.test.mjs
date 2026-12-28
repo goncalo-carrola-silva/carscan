@@ -33,11 +33,10 @@ test('respostas da IA caem na carta certa', () => {
 
 test('regra da segunda opinião', () => {
   const g = (make, model, confidence) => guesses([{ make, model, confidence }]);
-  assert.equal(doubt(g('Renault', 'Clio', 95), g('Renault', 'Clio R.S.', 60)), '');
-  assert.match(doubt(g('Renault', 'Clio', 95), g('Dacia', 'Sandero', 99)), /diferentes/);
-  assert.match(doubt(g('Renault', 'Clio', 70), g('Renault', 'Clio', 90)), /certeza/);
-  assert.match(doubt(g('Renault', 'TreZor', 95), g('Renault', 'TreZor', 95)), /catálogo/);
-  assert.match(doubt([], []), /nenhum/);
+  assert.equal(doubt(g('Renault', 'Clio', 90)), '');
+  assert.equal(doubt(g('Renault', 'TreZor', 95)), '');
+  assert.match(doubt(g('Renault', 'Clio', 89)), /89%/);
+  assert.match(doubt([]), /nenhum/);
   assert.equal(guesses([{ make: 'VW', model: 'Golf' }, { make: 'Volkswagen', model: 'Golf GTI' }, { make: 'VW', model: 'Polo' }]).length, 2);
 });
 

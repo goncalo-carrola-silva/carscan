@@ -1,17 +1,37 @@
-let worker, n = 0; const waiting = new Map();
-function start() {
-  worker = new Worker(new URL('./detect.worker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); data.error ? w?.no(new Error(data.error)) : w?.ok(data.out); };
-  worker.onerror = () => { for (const w of waiting.values()) w.no(new Error('O detetor não arrancou')); waiting.clear(); worker = null; };
+// Vários detetores em paralelo, conforme os núcleos do telemóvel
+const SIZE = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
+const pool = []; let n = 0;
+function spawn() {
+  const w = { worker: new Worker(new URL('./detect.worker.js', import.meta.url), { type: 'module' }), jobs: new Map() };
+  w.worker.onmessage = ({ data }) => { const j = w.jobs.get(data.id); w.jobs.delete(data.id); data.error ? j?.no(new Error(data.error)) : j?.ok(data.out); };
+  w.worker.onerror = () => { for (const j of w.jobs.values()) j.no(new Error('O detetor não arrancou')); w.jobs.clear(); const i = pool.indexOf(w); if (i >= 0) pool.splice(i, 1); };
+  pool.push(w); return w;
 }
-const ask = (bmp, ms) => new Promise((ok, no) => {
-  if (!worker) start();
-  const id = ++n, t = setTimeout(() => { waiting.delete(id); no(new Error('O detetor demorou demasiado')); }, ms);
-  waiting.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, no: (e) => { clearTimeout(t); no(e); } });
-  worker.postMessage({ id, bmp }, bmp ? [bmp] : []);
+const post = (w, bmp, ms) => new Promise((ok, no) => {
+  const id = ++n, t = setTimeout(() => { w.jobs.delete(id); no(new Error('O detetor demorou demasiado')); }, ms);
+  w.jobs.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, no: (e) => { clearTimeout(t); no(e); } });
+  w.worker.postMessage({ id, bmp }, bmp ? [bmp] : []);
 });
-export const warmUp = () => ask(null, 300000);
-export const findFaces = async (canvas) => ask(await createImageBitmap(canvas), 60000);
+let warm;
+export const warmUp = () => warm ||= (async () => { while (pool.length < SIZE) spawn(); await Promise.all(pool.map((w) => post(w, null, 300000))); })().catch((e) => { warm = null; throw e; });
+
+export async function findFaces(canvas) {
+  await warmUp();
+  while (pool.length < SIZE) spawn();
+  const W = canvas.width, H = canvas.height, s = Math.round(Math.max(W, H) * 0.55), at = (L) => (L <= s ? [0] : [0, L - s]);
+  const tiles = [[0, 0, W, H], ...at(H).flatMap((y) => at(W).map((x) => [x, y, Math.min(s, W), Math.min(s, H)]))], out = [];
+  await Promise.all(tiles.map(async ([x, y, w, h], i) => {
+    const k = 640 / Math.max(w, h), bmp = await createImageBitmap(canvas, x, y, w, h, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'medium' });
+    for (const [a, b, c, d] of await post(pool[i % pool.length], bmp, 60000)) out.push({ x: a / k + x, y: b / k + y, w: c / k, h: d / k });
+  }));
+  // Junta caixas sobrepostas e dá-lhes uma margem
+  const res = [];
+  for (const a of out) {
+    const same = res.find((b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.4 * Math.min(a.w, b.w) && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.4 * Math.min(a.h, b.h));
+    if (same) { const r = Math.max(a.x + a.w, same.x + same.w), d = Math.max(a.y + a.h, same.y + same.h); same.x = Math.min(a.x, same.x); same.y = Math.min(a.y, same.y); same.w = r - same.x; same.h = d - same.y; } else res.push(a);
+  }
+  return res.map((b) => ({ x: b.x - b.w * 0.25, y: b.y - b.h * 0.25, w: b.w * 1.5, h: b.h * 1.5 }));
+}
 
 // Reduz a zona a poucos blocos de cor: ao contrário de um desfoque leve, não dá para reverter.
 export function hide(ctx, box) {

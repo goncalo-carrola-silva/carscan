@@ -32,8 +32,8 @@ function toBlob(d) {
   for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
   return new Blob([a], { type: m[1] });
 }
-export async function exportAll(progress) {
-  const parts = [JSON.stringify({ app: 'carscan', v: 1, at: Date.now() }) + '\n'];
+export async function exportAll(progress, profile) {
+  const parts = [JSON.stringify({ app: 'carscan', v: 1, at: Date.now(), profile: profile || undefined }) + '\n'];
   for (const store of ['finds', 'pending']) {
     const rows = await all(store);
     for (const [i, row] of rows.entries()) {
@@ -47,11 +47,11 @@ const text = (v, n = 80) => (typeof v === 'string' ? v.slice(0, n) : '');
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
 export async function importAll(file) {
   const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
-  let buf = '', head = false, n = 0, bad = 0;
+  let buf = '', head = false, profile = null, n = 0, bad = 0;
   const line = async (l) => {
     if (!l.trim()) return;
     let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('This file isn’t a CarScan backup.'); bad++; return; }
-    if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a CarScan backup.'); head = true; return; }
+    if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a CarScan backup.'); head = true; profile = x.profile || null; return; }
     const photo = toBlob(x.photo);
     if (!photo || !text(x.id)) { bad++; return; }
     if (x.store === 'pending') { await put('pending', { id: text(x.id), at: num(x.at), photo }); return; }
@@ -71,5 +71,5 @@ export async function importAll(file) {
   }
   await line(buf);
   if (!head) throw new Error('The file is empty.');
-  return { n, bad };
+  return { n, bad, profile };
 }

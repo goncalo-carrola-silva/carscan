@@ -3,6 +3,7 @@ import { findModel, guesses, doubt, rarityOf, toCards, keyOf } from './match.js'
 import { all, put, del, wipe, conf, exportAll, importAll } from './db.js';
 import { identify, details, listModels, DEFAULT_MODEL } from './ai.js';
 import { warmUp, findFaces, hide } from './blur.js';
+import { AVATARS, avatar, getProfile, setProfile, portrait } from './profile.js';
 import { play, tierOf, colorToEnglish, daysLeft } from './game.js';
 
 const $ = (s, r = document) => r.querySelector(s), view = $('#view');
@@ -46,7 +47,7 @@ const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</s
 const BACK = ic('<path d="M15 5l-7 7 7 7"/>'), CAM = ic('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.4"/>'), GRID = ic('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), GEAR = ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>');
 const back = (h) => `<a class="ico" href="#${h}" aria-label="Back">${BACK}</a>`;
 const top = (t, from = '', n = '', extra = '') => `<header class="head"><div class="bar">${back(from)}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><div class="t"><h1>${esc(t)}</h1>${n ? `<div class="n">${n}</div>` : ''}</div>${extra}</header>`;
-const dock = `<div class="dock"><a class="btn y big" href="#scan">${CAM}Catch a car</a></div>`;
+const dock = `<div class="dock"><a class="btn catch big" href="#scan">${CAM}Catch a car</a></div>`;
 
 /* ---------- O stand ---------- */
 function fit(h) {
@@ -68,7 +69,7 @@ const chips = (c) => c.versions.slice(0, 2).map((v) => `<span class="chip v">${e
 const carImg = (f, alt) => `<img src="${src(f)}" alt="${esc(alt)}" draggable="false">`;
 const tierClass = (c) => 't' + tierOf(c.finds.length).i;
 const pct = (a, b) => Math.min(100, a / b * 100) + '%';
-const badge = () => `<a class="lv" href="#jogo" aria-label="Level ${game.level}, ${game.title}. See missions and achievements"><b>${game.level}</b><span>${game.title}<i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></span></a>`;
+const badge = () => { const p = getProfile(); return `<a class="lv" href="#perfil" aria-label="${p ? `${esc(p.name)}, level ${game.level}, ${game.title}. Open your profile` : 'Create your profile'}">${avatar(p ? p.avatar : 0)}<span class="tx"><b>${esc(p?.name || 'Create your profile')}</b><small>Level ${game.level}, ${game.title}</small><i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></span></a>`; };
 const BG = '<div class="low"></div><div class="floor"></div>';
 
 /* ---------- Entrada ---------- */
@@ -81,7 +82,7 @@ function home() {
   const last = [...cards].sort((a, b) => b.last - a.last).slice(0, 3);
   const spot = (href, title, sub, art) => `<a class="spot" href="#${href}"><div class="art">${art}</div><b>${title}</b><span>${sub}</span></a>`;
   view.innerHTML = `<section class="stage home">${BG}<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><h1 class="name">CarScan</h1>
-    <a class="btn w big" href="#scan">${CAM}Catch a car</a>
+    <a class="btn catch big" href="#scan">${CAM}Catch a car</a>
     <nav class="spots" aria-label="Features">${
     spot('stand', 'Showroom', cards.length ? many(cards.length, 'car', 'cars') : 'Still empty', last.length ? `<div class="fan">${last.map((c) => `<img src="${small(face(c))}" alt="">`).reverse().join('')}</div>` : shape('c', 'silh'))}${
     spot('parque', 'Car park', `${park_} of ${MODELS.length} models`, `<div class="lots">${BRANDS.map((b, i) => `<i${i < brands ? ' class="on"' : ''}></i>`).join('')}</div>`)}${
@@ -95,7 +96,7 @@ let current = '';
 function garage() {
   document.body.classList.add('on-stage');
   const bar = (t) => `<div class="bar">${back('')}<span>${t}</span><span class="sp"></span><a class="ico" href="#parque" aria-label="View the car park, by brand">${GRID}</a></div>`;
-  const shoot = `<a class="btn w big" href="#scan">${CAM}Catch a car</a>`;
+  const shoot = `<a class="btn catch big" href="#scan">${CAM}Catch a car</a>`;
   if (!cards.length) {
     view.innerHTML = `<section class="stage">${BG}${bar('Showroom')}<h1 class="name two-l" style="font-size:84px;margin-top:18px">A car is missing here</h1><div class="car none">${shape('c', 'silh')}</div><p class="say">Photograph a car on the street and it gets parked here.</p>${shoot}</section>`;
     const st = $('.stage'); horizon(st); return;
@@ -416,6 +417,40 @@ function edit(f) {
   };
 }
 
+/* ---------- Perfil ---------- */
+function profile() {
+  const p = getProfile(); if (!p) return editProfile();
+  const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, best = [...cards].sort((a, b) => b.rarity - a.rarity || b.last - a.last)[0], first = finds.at(-1), won = game.awards.filter((a) => a.done).length;
+  const rows = [['Points', eur(game.xp)], ['Cars', cards.length], ['Brands', brands], ['Classics', cards.filter((c) => c.classic).length], ['Scans', finds.length], ['Achievements', `${won} of ${game.awards.length}`], ['First scan', first && date(first.at)]].filter((x) => x[1] !== undefined);
+  view.innerHTML = `<header class="head"><div class="bar">${back('')}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><div class="me">${avatar(p.avatar)}<div><h1>${esc(p.name)}</h1><p>Level ${game.level}, ${game.title}</p></div></div><div class="xp"><i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></div><p class="xpt"><span>${eur(game.xp)} points</span><span>${eur(game.to - game.xp)} to level ${game.level + 1}</span></p></header>
+    <div class="body"><dl class="stats">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${best ? `<h2>Rarest find</h2><div class="bays" style="grid-template-columns:1fr">${bay(best).replace('</a>', `<small>${RARITY[best.rarity]}</small></a>`)}</div>` : ''}<div class="stack"><button id="ed" class="btn">Edit profile</button></div></div>${dock}`;
+  $('#ed').onclick = editProfile;
+}
+function editProfile() {
+  const old = getProfile(), me = turn; let av = old ? old.avatar : 0, own = typeof av === 'string' ? av : '';
+  scrollTo(0, 0);
+  view.innerHTML = top(old ? 'Edit profile' : 'Create your profile', '') + `<form id="pf" class="body" style="padding-bottom:32px"><label>Name<input id="nm" maxlength="24" autocomplete="nickname" value="${esc(old?.name)}"></label><fieldset class="pickav" role="radiogroup"><legend>Avatar</legend></fieldset><button type="button" id="ph" class="btn">Use my own photo</button><input id="pic" type="file" accept="image/*" hidden><p class="mut" style="margin-top:12px">Your profile stays on this phone and goes into the backup.</p><div class="stack"><button class="btn y big">Save profile</button><button type="button" id="no" class="btn quiet">Cancel</button></div></form>`;
+  const draw = () => {
+    $('.pickav').innerHTML = '<legend>Avatar</legend>' + [...(own ? [[own, 'Your photo']] : []), ...AVATARS.map((x, i) => [i, x[0]])].map(([v, t], i) => `<button type="button" role="radio" aria-checked="${v === av}" aria-label="${t}" data-a="${i}">${avatar(v)}</button>`).join('');
+    view.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { const i = +b.dataset.a; av = own ? (i ? i - 1 : own) : i; draw(); $(`[data-a="${i}"]`).focus({ preventScroll: true }); });
+  };
+  draw();
+  const pic = $('#pic'), ph = $('#ph'); ph.onclick = () => pic.click();
+  pic.onchange = async () => {
+    const f = pic.files[0]; pic.value = ''; if (!f) return;
+    ph.disabled = true; ph.textContent = 'Preparing photo…';
+    try { const u = await portrait(f, findFaces); if (me !== turn) return; own = av = u; draw(); } catch { toast('That photo couldn’t be opened. Try another one.'); }
+    ph.disabled = false; ph.textContent = own ? 'Choose another photo' : 'Use my own photo';
+  };
+  $('#no').onclick = () => (old ? profile() : go(''));
+  $('#pf').onsubmit = (e) => {
+    e.preventDefault(); const name = $('#nm').value.trim();
+    if (!name) { toast('Type a name for your profile.'); return $('#nm').focus(); }
+    if (!setProfile({ name, avatar: av })) return toast('The profile couldn’t be saved. Your phone may be out of space.');
+    toast('Profile saved.'); profile(); scrollTo(0, 0);
+  };
+}
+
 /* ---------- Definições ---------- */
 const speed = () => { try { const p = JSON.parse(conf.get('perf')), n = (v) => (v / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' s'; return `<h2>Last scan speed</h2><p>Hiding faces: ${n(p.faces)}<br>AI answer: ${n(p.ai)}${p.all ? `<br><b>Total: ${n(p.all)}</b>` : ''}</p>`; } catch { return ''; } };
 function settings() {
@@ -441,7 +476,7 @@ function settings() {
   $('#exp').onclick = async (e) => {
     const btn = e.target; btn.disabled = true;
     try {
-      const blob = await exportAll((i, n) => { btn.textContent = `Preparing ${i} of ${n}…`; }), d = new Date(), u = URL.createObjectURL(blob);
+      const blob = await exportAll((i, n) => { btn.textContent = `Preparing ${i} of ${n}…`; }, getProfile()), d = new Date(), u = URL.createObjectURL(blob);
       Object.assign(document.createElement('a'), { href: u, download: `carscan-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json` }).click();
       setTimeout(() => URL.revokeObjectURL(u), 60000); conf.set('backup', String(Date.now())); toast('Backup saved to Downloads.');
     } catch { toast('The backup couldn’t be created.'); }
@@ -450,7 +485,7 @@ function settings() {
   $('#imp').onclick = () => $('#file').click();
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return; e.target.value = ''; $('#imp').disabled = true; $('#imp').textContent = 'Restoring…';
-    try { const r = await importAll(f); toast(`${many(r.n, 'scan', 'scans')} restored.${r.bad ? ` ${many(r.bad, 'damaged line', 'damaged lines')} skipped.` : ''}`); } catch (x) { toast(x.message || 'The backup couldn’t be read.'); }
+    try { const r = await importAll(f); if (r.profile && !getProfile()) setProfile(r.profile); toast(`${many(r.n, 'scan', 'scans')} restored.${r.bad ? ` ${many(r.bad, 'damaged line', 'damaged lines')} skipped.` : ''}`); } catch (x) { toast(x.message || 'The backup couldn’t be read.'); }
     forgetAll(); await refresh(); tidy(); if (location.hash === '#definicoes') settings();
   };
   let armed; $('#wipe').onclick = async (e) => {
@@ -464,7 +499,7 @@ function settings() {
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage');
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
+  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }

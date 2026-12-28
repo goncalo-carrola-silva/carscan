@@ -10,6 +10,7 @@ It installs on Android from Chrome and needs no server.
 - Keeps a sheet for each car: year, estimated price, colour, rarity and power.
 - Has points, levels, weekly missions, achievements and cards that go from Bronze to Diamond.
 - Shows your progress in a car park with one floor per brand.
+- Has a profile with your name and an avatar: a drawn one or your own photo.
 - Works offline: photos wait in a queue to be identified later.
 
 ## Rules of the game
@@ -23,7 +24,7 @@ It installs on Android from Chrome and needs no server.
 ## Data and key
 
 Photos, showroom and Gemini key stay on the phone. **Never put the key in this repository.**
-The backup (Settings) includes the photos, but not the key.
+The backup (Settings) includes the photos and your profile, but not the key.
 
 ## Development
 

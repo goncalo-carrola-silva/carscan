@@ -125,12 +125,21 @@ function garage() {
 }
 
 /* ---------- O parque: um piso por marca ---------- */
+// A raridade do carro apanhado manda sobre a do catálogo (um clássico pode ter subido)
+const ofRarity = (r) => { const map = new Map(cards.map((c) => [c.key, c])); return MODELS.map((m) => ({ m, c: map.get(m.key) })).filter((x) => (x.c?.rarity || x.m.rarity) === r); };
+function rarityPage(arg) {
+  const r = +arg; if (!RARITY[r]) return go('parque');
+  const list = ofRarity(r), since = (c) => Math.min(...c.finds.map((f) => f.at));
+  const got = [...list.filter((x) => x.c).map((x) => x.c), ...cards.filter((c) => !c.cat && c.rarity === r)].map((c) => ({ c, at: since(c) })).sort((x, y) => x.at - y.at), left = list.filter((x) => !x.c);
+  view.innerHTML = top(RARITY[r], 'parque', `${list.length - left.length}/${list.length}`) + `<div class="body k${r}"><h2 style="margin-top:0">Caught</h2>${got.length ? `<p class="mut">By date of the first catch, oldest first.</p><div class="rows">${got.map(({ c, at }) => `<a href="${link(c)}"><img src="${small(face(c))}" alt="" loading="lazy" decoding="async"><span><b>${esc(full(makeOf(c), nameOf(c)))}</b><small>${date(at)}${c.cat ? '' : ', off the list'}</small></span>${STAR.replace('"star"', '"star on"')}</a>`).join('')}</div>` : '<p class="mut">None yet. The first one goes here.</p>'}
+    ${left.length ? `<h2>Still to find <small>${left.length}</small></h2><div class="rows miss">${left.map(({ m }) => `<a href="#piso/${encodeURIComponent(m.key.split('|')[0])}"><span class="im">${shape(m.shape)}</span><span><b>${esc(full(m.make, m.name))}</b></span></a>`).join('')}</div>` : ''}</div>${dock}`;
+}
 function park() {
   const has = new Set(cards.filter((c) => c.cat).map((c) => c.key)), extra = cards.filter((c) => !c.cat), only = conf.get('floors') !== 'all' && has.size > 0;
   const rows = BRANDS.map((b, i) => ({ b, no: i + 1, n: b.models.filter((m) => has.has(m.key)).length }));
   // Abre na última folha vista; da primeira vez, numa marca que já tenha carros
   const open_ = BRANDS.find((b) => b.id === conf.get('page'))?.id || (rows.find((r) => r.n) || rows[0]).b.id;
-  view.innerHTML = top('Car park', '', `${has.size}/${MODELS.length}`, `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = MODELS.filter((m) => m.rarity === r), n = t.filter((m) => has.has(m.key)).length; return `<div class="rr"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span></div>`; }).join('')}</div>`) +
+  view.innerHTML = top('Car park', '', `${has.size}/${MODELS.length}`, `<div style="margin-top:14px">${[1, 2, 3, 4, 5].map((r) => { const t = ofRarity(r), n = t.filter((x) => x.c).length; return `<a class="rr" href="#raridade/${r}" aria-label="${RARITY[r]}, ${n} of ${t.length}. See the list"><span>${RARITY[r]}</span><div><i style="--v:${n / t.length * 100}%;--m:${n ? '4px' : 0}"></i></div><span>${n}/${t.length}</span>${BACK}</a>`; }).join('')}</div>`) +
     `<div class="body"><a class="btn y" style="margin-bottom:18px" href="#piso/${encodeURIComponent(open_)}">Open the album</a><div class="seg"><button data-s="mine" aria-pressed="${only}">With cars (${rows.filter((r) => r.n).length})</button><button data-s="all" aria-pressed="${!only}">All floors</button></div>` +
     rows.filter((r) => !only || r.n).map(({ b, no, n }) => `<a class="floor-row" href="#piso/${encodeURIComponent(b.id)}"><span class="no">${no}</span><b>${esc(b.make)}</b><span class="q">${n}/${b.models.length}</span><div class="lots" aria-hidden="true">${b.models.map((m) => `<i${has.has(m.key) ? ' class="on"' : ''}></i>`).join('')}</div></a>`).join('') +
     (extra.length ? `<h2>Off the list</h2><p class="mut">Special finds with no reserved spot.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
@@ -139,6 +148,22 @@ function park() {
 const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${small(f)}" alt="" loading="lazy" decoding="async">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
 /* ---------- A caderneta: uma folha por marca ---------- */
 const STAR = '<svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.600l2.900 6 6.500.9-4.700 4.600 1.100 6.500L12 17.500l-5.800 3.100 1.100-6.500L2.600 9.500l6.500-.9z"/></svg>';
+// Índice das marcas, por cima da folha
+function brandIndex(k) {
+  const has = new Set(cards.map((c) => c.key)), d = document.createElement('dialog');
+  d.className = 'index'; d.setAttribute('aria-labelledby', 'ixt');
+  d.innerHTML = `<div class="ixh"><h2 id="ixt">Go to a brand</h2><button class="ico" id="ixc" aria-label="Close">${ic('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div><input id="ixq" type="search" autocomplete="off" placeholder="Search for a brand" aria-label="Search for a brand"><div class="ixl"></div>`;
+  view.append(d);
+  const draw = () => {
+    const q = norm($('#ixq', d).value), hit = BRANDS.map((b, i) => ({ b, i })).filter(({ b }) => norm(b.make).includes(q));
+    $('.ixl', d).innerHTML = hit.map(({ b, i }) => { const n = b.models.filter((m) => has.has(m.key)).length; return `<button data-i="${i}" class="${n ? 'has' : ''}"${i === k ? ' aria-current="page"' : ''}><b>${esc(b.make)}</b><span>${n}/${b.models.length}</span></button>`; }).join('') || '<p class="mut">No brand with that name.</p>';
+    d.querySelectorAll('[data-i]').forEach((x) => x.onclick = () => { const i = +x.dataset.i; d.close(); if (i !== k) turnTo(BRANDS[i], i > k ? 'next' : 'prev'); });
+  };
+  draw(); $('#ixq', d).oninput = draw;
+  $('#ixq', d).onkeydown = (e) => { if (e.key === 'Enter') $('[data-i]', d)?.click(); };
+  $('#ixc', d).onclick = () => d.close(); d.onclick = (e) => { if (e.target === d) d.close(); }; d.onclose = () => d.remove();
+  d.showModal(); $('[aria-current]', d)?.scrollIntoView({ block: 'center' });
+}
 let flip = '';
 const turnTo = (b, dir) => { if (!b) return; flip = dir; location.replace('#piso/' + encodeURIComponent(b.id)); };
 function leaf(bid) {
@@ -149,12 +174,13 @@ function leaf(bid) {
   const slots = [...b.models.map((m) => ({ c: map.get(m.key), name: m.name, shape: m.shape, r: map.get(m.key)?.rarity || m.rarity })), ...extra.map((c) => ({ c, name: nameOf(c), r: c.rarity }))];
   const n = b.models.filter((m) => map.has(m.key)).length, rs = [1, 2, 3, 4, 5].filter((r) => slots.some((s) => s.r === r));
   const inner = (s) => `<span class="im">${s.c ? `<img src="${small(face(s.c))}" alt="" loading="lazy" decoding="async" draggable="false">` : shape(s.shape)}</span>${STAR}<b>${esc(s.name)}</b>`;
-  view.innerHTML = `<section class="album"><div class="bar">${back('parque')}<span>Page ${k + 1} of ${BRANDS.length}</span><span class="sp"></span><a class="ico" href="#scan" aria-label="Catch a car">${CAM}</a></div>
+  view.innerHTML = `<section class="album"><div class="bar">${back('parque')}<button class="jump" id="jump" aria-haspopup="dialog" aria-label="Page ${k + 1} of ${BRANDS.length}. Go to a brand">Page ${k + 1} of ${BRANDS.length}${BACK}</button><span class="sp"></span><a class="ico" href="#scan" aria-label="Catch a car">${CAM}</a></div>
     <div class="leaf ${flip}"><div class="t"><h1>${esc(b.make)}</h1><div class="n" aria-label="${n} of ${b.models.length} caught">${n}/${b.models.length}</div></div>
     <ul class="key" aria-label="Frame colours">${rs.map((r) => `<li class="k${r}"><i></i>${RARITY[r]}</li>`).join('')}</ul>
     <div class="stickers">${slots.map((s) => s.c ? `<a class="stk has k${s.r}" href="${link(s.c)}" draggable="false" aria-label="${esc(s.name)}, ${RARITY[s.r]}, caught">${inner(s)}</a>` : `<div class="stk k${s.r}" role="img" aria-label="${esc(s.name)}, ${RARITY[s.r]}, not caught yet">${inner(s)}</div>`).join('')}</div></div></section>
     <div class="dock turn"><button class="btn" id="pv"${prev ? ` aria-label="Previous page: ${esc(prev.make)}"` : ' disabled'}>${prev ? `${BACK}<span>${esc(prev.make)}</span>` : 'First page'}</button><button class="btn fwd" id="nx"${next ? ` aria-label="Next page: ${esc(next.make)}"` : ' disabled'}>${next ? `<span>${esc(next.make)}</span>${BACK}` : 'Last page'}</button></div>`;
   flip = '';
+  $('#jump').onclick = () => brandIndex(k);
   $('#pv').onclick = () => turnTo(prev, 'prev'); $('#nx').onclick = () => turnTo(next, 'next');
   const el = $('.leaf'); let from = null, moved = false;
   el.onpointerdown = (e) => { from = [e.clientX, e.clientY]; moved = false; };
@@ -521,7 +547,7 @@ function settings() {
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage');
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
+  ({ parque: park, caderneta: park, raridade: () => rarityPage(arg), piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }

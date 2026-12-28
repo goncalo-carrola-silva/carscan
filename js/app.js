@@ -74,21 +74,37 @@ const pct = (a, b) => Math.min(100, a / b * 100) + '%';
 const badge = () => `<a class="lv" href="#jogo" aria-label="Nível ${game.level}, ${game.title}. Ver missões e conquistas"><b>${game.level}</b><span>${game.title}<i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></span></a>`;
 const BG = '<div class="low"></div><div class="floor"></div>';
 
+/* ---------- Entrada ---------- */
+function home() {
+  document.body.classList.add('on-stage');
+  // Uma só linha de aviso: primeiro o que bloqueia, depois a missão mais perto do fim
+  const quest = game.missions.filter((m) => !m.done).sort((a, b) => b.n / b.goal - a.n / a.goal)[0], unsaved = finds.filter((f) => f.at > (+conf.get('backup') || 0)).length;
+  const [to, text, side] = !conf.get('key') ? ['definicoes', 'Falta a chave do Gemini', 'Juntar'] : pending.length ? ['fila', `${many(pending.length, 'foto', 'fotos')} por identificar`, 'Ver'] : unsaved >= 15 ? ['definicoes', `${unsaved} scans sem cópia`, 'Guardar'] : quest ? ['jogo', quest.text, `${quest.n}/${quest.goal}`] : ['jogo', 'Missões da semana completas', ''];
+  const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, park_ = cards.filter((c) => c.cat).length, done = game.missions.filter((m) => m.done).length, won = game.awards.filter((a) => a.done).length;
+  const last = [...cards].sort((a, b) => b.last - a.last).slice(0, 3);
+  const spot = (href, title, sub, art) => `<a class="spot" href="#${href}"><div class="art">${art}</div><b>${title}</b><span>${sub}</span></a>`;
+  view.innerHTML = `<section class="stage home">${BG}<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a></div><h1 class="name">CarScan</h1>
+    <a class="btn w big" href="#scan">${CAM}Apanhar um carro</a>
+    <nav class="spots" aria-label="Funcionalidades">${
+    spot('stand', 'Stand', cards.length ? many(cards.length, 'carro', 'carros') : 'Ainda vazio', last.length ? `<div class="fan">${last.map((c) => `<img src="${small(face(c))}" alt="">`).reverse().join('')}</div>` : shape('c', 'silh'))}${
+    spot('parque', 'Parque', `${park_} de ${MODELS.length} modelos`, `<div class="lots">${BRANDS.map((b, i) => `<i${i < brands ? ' class="on"' : ''}></i>`).join('')}</div>`)}${
+    spot('jogo', 'Missões', `${done} de ${game.missions.length} esta semana`, `<div class="mini">${game.missions.map((m) => `<i style="--v:${pct(m.n, m.goal)}"></i>`).join('')}</div>`)}${
+    spot('conquistas', 'Conquistas', `${won} de ${game.awards.length}`, wheel(won, won ? 't2' : 't1'))}</nav>
+    <a class="quest" href="#${to}"><span>${esc(text)}</span><b>${side}</b></a></section>`;
+  const st = $('.stage'); paint(st, null, 0); st.style.setProperty('--hz', '50%'); themeOf(st);
+}
+
 let current = '';
 function garage() {
   document.body.classList.add('on-stage');
-  // Uma só linha de aviso: primeiro o que bloqueia, depois a missão mais perto do fim
-  const quest = game.missions.filter((m) => !m.done).sort((a, b) => b.n / b.goal - a.n / a.goal)[0];
-  const [to, text, side] = !conf.get('key') ? ['definicoes', 'Falta a chave do Gemini', 'Juntar'] : pending.length ? ['fila', `${many(pending.length, 'foto', 'fotos')} por identificar`, 'Ver'] : finds.filter((f) => f.at > (+conf.get('backup') || 0)).length >= 15 ? ['definicoes', 'Tens scans sem cópia', 'Guardar'] : quest ? ['jogo', quest.text, `${quest.n}/${quest.goal}`] : ['jogo', 'Missões da semana completas', ''];
-  const note = `<a class="quest" href="#${to}"><span>${esc(text)}</span><b>${side}</b></a>`;
-  const bar = () => `<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div>`;
+  const bar = (t) => `<div class="bar">${back('')}<span>${t}</span><span class="sp"></span><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div>`;
   const shoot = `<a class="btn w big" href="#scan">${CAM}Apanhar um carro</a>`;
   if (!cards.length) {
-    view.innerHTML = `<section class="stage">${BG}${bar()}<h1 class="name two-l" style="font-size:84px;margin-top:18px">Falta aqui um carro</h1><div class="car none">${shape('c', 'silh')}</div><p class="say">Fotografa um carro na rua e ele fica estacionado aqui.</p>${note}${shoot}</section>`;
+    view.innerHTML = `<section class="stage">${BG}${bar('Stand')}<h1 class="name two-l" style="font-size:84px;margin-top:18px">Falta aqui um carro</h1><div class="car none">${shape('c', 'silh')}</div><p class="say">Fotografa um carro na rua e ele fica estacionado aqui.</p>${shoot}</section>`;
     const st = $('.stage'); paint(st, null, 0); horizon(st); themeOf(st); return;
   }
   const list = [...cards].sort((a, b) => b.last - a.last); let i = Math.max(0, list.findIndex((c) => c.key === current));
-  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar()}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${small(f)}" alt="" loading="lazy" decoding="async"></button>`; }).join('')}</div>${note}${shoot}</section>`;
+  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar(many(cards.length, 'carro no stand', 'carros no stand'))}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${small(f)}" alt="" loading="lazy" decoding="async"></button>`; }).join('')}</div>${shoot}</section>`;
   const st = $('.stage'), car = $('.car'), thumbs = [...view.querySelectorAll('[data-n]')];
   const show = (n, dir) => {
     if (n < 0 || n >= list.length) return;
@@ -133,7 +149,7 @@ function gamePage() {
   view.innerHTML = `<header class="head"><div class="bar">${back('')}<span class="sp"></span><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div><div class="rank">${wheel(g.level, 'lvup')}<div><h1>${g.title}</h1><p>${eur(g.xp)} pontos</p></div></div><div class="xp"><i style="--v:${pct(g.xp - g.from, g.to - g.from)}"></i></div><p class="xpt"><span>Nível ${g.level}</span><span>Faltam ${eur(g.to - g.xp)} para o ${g.level + 1}</span></p></header>
     <div class="body"><h2 style="margin-top:4px">Missões da semana</h2><p class="mut">${left === 1 ? 'Acabam hoje.' : `Acabam daqui a ${left} dias.`} As três juntas dão mais ${g.bonus} pontos.</p>${g.missions.map((m) => `<div class="mis${m.done ? ' ok' : ''}"><b>${esc(m.text)}</b><span>${m.done ? 'Feita' : `${m.n}/${m.goal}`}</span><div><i style="--v:${pct(m.n, m.goal)}"></i></div><small>+${m.xp} pontos</small></div>`).join('')}
     <div class="streak"><b>${g.streak}</b><span>${g.streak === 1 ? 'semana seguida' : 'semanas seguidas'} com scans.${g.streak && !g.thisWeek ? ' Faz um esta semana para não perderes a série.' : ''}</span></div>
-    <h2>Conquistas <small>${done}/${g.awards.length}</small></h2><div class="aw">${[...g.awards].sort((a, b) => b.done - a.done || b.n / b.goal - a.n / a.goal).map((a) => `<div class="${a.done ? 'on' : ''}">${wheel(a.mark, a.done ? 't2' : 'off')}<b>${esc(a.name)}</b><small>${esc(a.text)}</small><span>${a.done ? `+${a.xp}` : a.goal > 1 ? `${a.n}/${a.goal}` : `vale ${a.xp}`}</span></div>`).join('')}</div>
+    <h2 id="aw">Conquistas <small>${done}/${g.awards.length}</small></h2><div class="aw">${[...g.awards].sort((a, b) => b.done - a.done || b.n / b.goal - a.n / a.goal).map((a) => `<div class="${a.done ? 'on' : ''}">${wheel(a.mark, a.done ? 't2' : 'off')}<b>${esc(a.name)}</b><small>${esc(a.text)}</small><span>${a.done ? `+${a.xp}` : a.goal > 1 ? `${a.n}/${a.goal}` : `vale ${a.xp}`}</span></div>`).join('')}</div>
     <h2>Como se ganham pontos</h2><dl class="how">${[1, 2, 3, 4, 5].map((n) => `<dt>Modelo novo ${RARITY[n].toLowerCase()}</dt><dd>${[0, 10, 25, 60, 150, 400][n]}</dd>`).join('')}<dt>Marca nova</dt><dd>20</dd><dt>Clássico</dt><dd>30</dd><dt>Versão nova</dt><dd>15</dd><dt>Repetido, noutro dia</dt><dd>um quinto</dd><dt>Piso completo</dt><dd>500</dd></dl><p class="mut">Os repetidos sobem o nível da carta: Prata à 3.ª vez, Ouro à 6.ª e Diamante à 12.ª.</p></div>${dock}`;
 }
 function queue() {
@@ -317,7 +333,7 @@ async function save(p, m, d, why) {
   const say = !c.cat ? 'Não está no catálogo, mas tem lugar no teu stand.' : before ? `É a ${c.finds.length}.ª vez que apanhas este modelo.` : left ? `É o teu ${n}.º ${b.make}. ${left === 1 ? 'Falta 1' : `Faltam ${left}`} para encheres o piso.` : `Encheste o piso da ${b.make}!`;
   const r = rarityOf(f); paint(st, f, r); themeOf(st);
   const x = game.log.get(f.id), gained = game.xp - old.xp, tier = tierOf(c.finds.length);
-  st.insertAdjacentHTML('beforeend', `<div class="bar"><span>${title}</span></div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}">${carImg(f, full(makeOf(c), nameOf(c)))}</div><div class="win"><div><b id="pts">+${gained}</b><span>pontos</span></div><ul>${[...x.lines, ...(gained > x.gain ? [['Missões e conquistas', gained - x.gain]] : [])].map(([t, n]) => `<li>${t}<b>+${n}</b></li>`).join('') || '<li>Este modelo já deu pontos hoje</li>'}</ul></div><p class="say">${esc(say)}${tier.next && before ? ` ${tier.next[1] - c.finds.length === 1 ? 'Falta 1' : 'Faltam ' + (tier.next[1] - c.finds.length)} para a carta ${tier.next[0]}.` : ''}</p><div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px"><a class="btn" href="${link(c)}">Ver ficha</a><a class="btn w" href="#">Estacionar</a></div>`);
+  st.insertAdjacentHTML('beforeend', `<div class="bar"><span>${title}</span></div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}">${carImg(f, full(makeOf(c), nameOf(c)))}</div><div class="win"><div><b id="pts">+${gained}</b><span>pontos</span></div><ul>${[...x.lines, ...(gained > x.gain ? [['Missões e conquistas', gained - x.gain]] : [])].map(([t, n]) => `<li>${t}<b>+${n}</b></li>`).join('') || '<li>Este modelo já deu pontos hoje</li>'}</ul></div><p class="say">${esc(say)}${tier.next && before ? ` ${tier.next[1] - c.finds.length === 1 ? 'Falta 1' : 'Faltam ' + (tier.next[1] - c.finds.length)} para a carta ${tier.next[0]}.` : ''}</p><div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px"><a class="btn" href="${link(c)}">Ver ficha</a><a class="btn w" href="#stand">Estacionar</a></div>`);
   fit($('.name')); horizon(st);
   // Prémios que este scan desbloqueou, mostrados um a um
   const prizes = [
@@ -361,11 +377,11 @@ function picker(head, done, back) {
 
 /* ---------- Ficha ---------- */
 function card(key, fid) {
-  const c = cards.find((x) => x.key === key); if (!c) return go('');
+  const c = cards.find((x) => x.key === key); if (!c) return go('stand');
   document.body.classList.add('on-stage'); current = key;
   const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
   const rows = [['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Geração', f.generation], ['Carroçaria', f.body], ['Anos', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)], ['Pontos deste scan', String(game.log.get(f.id)?.gain ?? 0)]].filter((x) => x[1]);
-  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
+  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('stand')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
     (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${small(x)}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : '') +
     `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><div class="two"><button id="swap" class="btn w">Mudar modelo</button><button id="lens" class="btn">2.ª opinião</button></div><button id="edit" class="btn">Corrigir dados</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
   const st = $('.stage'); for (const e of [st, $('.sheet')]) paint(e, f, r); $('.sheet').style.setProperty('--low', 'oklch(.3 calc(var(--c)*.75) var(--h))');
@@ -379,7 +395,7 @@ function card(key, fid) {
   };
   let armed; $('#rm').onclick = async (e) => {
     if (!armed) { armed = true; e.target.textContent = 'Toca outra vez para apagar'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar este scan'; }, 4000); return; }
-    await del('finds', f.id); forget(f.id); await refresh(); toast('Scan apagado.'); cards.some((x) => x.key === key) ? card(key) : go('');
+    await del('finds', f.id); forget(f.id); await refresh(); toast('Scan apagado.'); cards.some((x) => x.key === key) ? card(key) : go('stand');
   };
 }
 function swap(f, back_) {
@@ -453,8 +469,9 @@ function settings() {
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage'); themeOf();
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || garage)();
+  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
+  if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }
 addEventListener('hashchange', route);
 addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length) fit(n); horizon(s); } });

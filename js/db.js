@@ -37,7 +37,7 @@ export async function exportAll(progress) {
   for (const store of ['finds', 'pending']) {
     const rows = await all(store);
     for (const [i, row] of rows.entries()) {
-      parts.push(new Blob([JSON.stringify({ store, ...row, photo: await toData(row.photo), cut: row.cut ? await toData(row.cut) : undefined, result: undefined }) + '\n']));
+      parts.push(new Blob([JSON.stringify({ store, ...row, photo: await toData(row.photo), result: undefined }) + '\n']));
       progress?.(i + 1, rows.length);
     }
   }
@@ -60,8 +60,7 @@ export async function importAll(file) {
     for (const k of ['key', 'make', 'model', 'generation', 'version', 'color', 'fuel', 'body']) f[k] = text(x[k], 160);
     f.engines = text(x.engines, 400);
     for (const k of ['yearFrom', 'yearTo', 'powerMin', 'powerMax', 'priceMin', 'priceMax', 'priceAt', 'aiRarity', 'confidence']) f[k] = num(x[k]);
-    f.doubt = text(x.doubt, 200); f.cut = toBlob(x.cut); f.cutTried = !!x.cutTried; f.usePhoto = !!x.usePhoto;
-    f.tint = Array.isArray(x.tint) && x.tint.length === 2 && x.tint.every(Number.isFinite) ? x.tint : [0, 0];
+    f.doubt = text(x.doubt, 200);
     await put('finds', f); n++;
   };
   for (;;) {

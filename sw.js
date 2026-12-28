@@ -1,9 +1,9 @@
 // Guarda a app no telemóvel para abrir sem internet. Muda VERSION a cada publicação.
-const VERSION = 'v2', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
-const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/catalog.js', 'js/match.js', 'js/db.js', 'js/ai.js', 'js/blur.js', 'js/detect.worker.js',
+const VERSION = 'v3', SHELL = 'carscan-' + VERSION, HEAVY = 'carscan-heavy-1';
+const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/catalog.js', 'js/match.js', 'js/game.js', 'js/db.js', 'js/ai.js', 'js/blur.js', 'js/detect.worker.js',
   'fonts/archivo.woff2', 'icons/icon-192.png'];
 addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
-addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('carscan-') && k !== SHELL && k !== HEAVY).map((k) => caches.delete(k)))).then(() => clients.claim())));
+addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('carscan-') && k !== SHELL && k !== HEAVY).map((k) => caches.delete(k)))).then(() => caches.open(HEAVY)).then((c) => c.keys().then((ks) => Promise.all(ks.filter((k) => /plates|cutout/.test(k.url)).map((k) => c.delete(k))))).then(() => clients.claim())));
 addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || !u.href.startsWith(registration.scope)) return;

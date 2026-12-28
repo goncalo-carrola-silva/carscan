@@ -2,7 +2,8 @@ import { BRANDS, MODELS, BY_KEY, RARITY, norm } from './catalog.js';
 import { findModel, guesses, doubt, rarityOf, toCards, keyOf } from './match.js';
 import { all, put, del, wipe, conf, exportAll, importAll } from './db.js';
 import { identify, details, listModels, DEFAULT_MODEL } from './ai.js';
-import { warmUp, warmCut, findPrivate, hide, cutOut, toBlob, tintOf } from './blur.js';
+import { warmUp, findFaces, hide } from './blur.js';
+import { play, tierOf, colorOf, daysLeft } from './game.js';
 
 const $ = (s, r = document) => r.querySelector(s), view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -13,19 +14,19 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 const link = (c) => '#carro/' + encodeURIComponent(c.key);
 const full = (make, model) => (norm(model).startsWith(norm(make) + ' ') ? model : `${make} ${model}`);
 const nameOf = (c) => c.cat?.name || c.model, makeOf = (c) => c.cat?.make || c.make;
-let finds = [], pending = [], cards = [];
-const refresh = async () => { [finds, pending] = await Promise.all([all('finds'), all('pending')]); finds.sort((a, b) => b.at - a.at); pending.sort((a, b) => b.at - a.at); cards = toCards(finds); };
+let finds = [], pending = [], cards = [], game = play([]);
+const refresh = async () => { [finds, pending] = await Promise.all([all('finds'), all('pending')]); finds.sort((a, b) => b.at - a.at); pending.sort((a, b) => b.at - a.at); cards = toCards(finds); game = play(finds); };
 let tt; const toast = (t) => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(tt); tt = setTimeout(() => e.className = '', 4500); };
 const go = (h) => { if (location.hash === '#' + h) route(); else location.hash = h; };
 
 // Endereços das imagens, reaproveitados entre ecrãs
 const urls = new Map();
 const urlOf = (k, blob) => { const u = urls.get(k); if (u?.blob === blob) return u.url; if (u) URL.revokeObjectURL(u.url); const url = URL.createObjectURL(blob); urls.set(k, { blob, url }); return url; };
-const src = (f) => urlOf(f.id, f.photo), hasCut = (f) => f.cut && !f.usePhoto, pic = (f) => (hasCut(f) ? urlOf(f.id + ':cut', f.cut) : src(f));
-const forget = (i) => { for (const k of [i, i + ':cut']) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k).url); urls.delete(k); } };
+const src = (f) => urlOf(f.id, f.photo);
+const forget = (i) => { if (urls.has(i)) { URL.revokeObjectURL(urls.get(i).url); urls.delete(i); } };
 const forgetAll = () => { urls.forEach((u) => URL.revokeObjectURL(u.url)); urls.clear(); };
-// O scan que representa a carta: o mais recente entre os mais raros, de preferência com recorte
-const face = (c) => { const best = c.finds.filter((f) => rarityOf(f) === c.rarity); return best.findLast(hasCut) || best.at(-1) || c.finds.at(-1); };
+// O scan que representa a carta: o mais recente entre os mais raros
+const face = (c) => c.finds.findLast((f) => rarityOf(f) === c.rarity) || c.finds.at(-1);
 
 const SHAPES = {
   h: 'M6 38c0-9 5-12 16-14L38 11c3-2 6-3 11-3h29c6 0 9 2 12 7l6 11c4 2 5 5 5 12z',
@@ -41,9 +42,10 @@ const top = (t, from = '', n = '', extra = '') => `<header class="head"><div cla
 const dock = `<div class="dock"><a class="btn y big" href="#scan">${CAM}Apanhar um carro</a></div>`;
 
 /* ---------- O stand ---------- */
-// O chão ganha a cor da pintura; carros brancos, pretos e cinzentos usam a cor da raridade
+// O cenário ganha a cor da pintura; carros brancos, pretos e cinzentos usam a cor da raridade
 const RAR_TINT = ['', [0.035, 250], [0.09, 155], [0.13, 262], [0.15, 300], [0.085, 205]];
-const paint = (el, f, r) => { const [c, h] = f?.tint?.[0] ? f.tint : RAR_TINT[r] || [0.12, 262]; el.style.setProperty('--c', c); el.style.setProperty('--h', h); };
+const CAR_TINT = { vermelho: [0.16, 20], laranja: [0.12, 45], amarelo: [0.085, 78], verde: [0.1, 155], azul: [0.12, 256], roxo: [0.14, 305], rosa: [0.14, 355], castanho: [0.06, 55] };
+const paint = (el, f, r) => { const [c, h] = CAR_TINT[colorOf(f?.color)] || RAR_TINT[r] || [0.12, 262]; el.style.setProperty('--c', c); el.style.setProperty('--h', h); };
 const themeOf = (el) => requestAnimationFrame(() => { const m = $('meta[name=theme-color]'); m.content = '#16181a'; if (el) { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = `oklch(0.41 ${el.style.getPropertyValue('--c')} ${el.style.getPropertyValue('--h')})`; c.fillRect(0, 0, 1, 1); const [r, g, b] = c.getImageData(0, 0, 1, 1).data; m.content = `rgb(${r},${g},${b})`; } });
 function fit(h) {
   h.classList.remove('two-l'); h.style.fontSize = '';
@@ -54,26 +56,32 @@ function fit(h) {
   else { h.classList.add('two-l'); let z = 72; do h.style.fontSize = z + 'px'; while (h.scrollWidth > box + 6 && (z -= 4) > 34); }
 }
 // O horizonte acompanha o carro, seja qual for a altura do ecrã
-const horizon = (st) => { const c = $('.car', st); if (c) st.style.setProperty('--hz', c.offsetTop + c.offsetHeight * 0.74 + 'px'); };
+const horizon = (st) => { const c = $('.car', st); if (c) st.style.setProperty('--hz', c.offsetTop + c.offsetHeight * 0.8 + 'px'); };
 const span = (a, b, u = '') => (a ? (a === b ? eur(a) : `${eur(a)} a ${eur(b)}`) + u : '');
 const years = (f) => (!f.yearFrom ? '' : f.yearTo >= new Date().getFullYear() ? f.yearFrom + '+' : f.yearFrom === f.yearTo ? String(f.yearTo) : `${f.yearFrom}–${String(f.yearTo).slice(f.yearFrom.toString().slice(0, 2) === f.yearTo.toString().slice(0, 2) ? 2 : 0)}`);
 const factsRow = (f, r) => [[f.powerMax ? `${f.powerMax} cv` : '', f.powerMin === f.powerMax ? 'potência' : 'até'], [years(f), 'ano'], [RARITY[r], 'raridade']].filter((x) => x[0]).map(([a, b]) => `<div><b>${esc(a)}</b><span>${b === 'até' ? 'potência máxima' : b}</span></div>`).join('');
-const chips = (c) => c.versions.slice(0, 2).map((v) => `<span class="chip v">${esc(v)}</span>`).join('') + (c.classic ? '<span class="chip">Clássico</span>' : '') + (c.finds.length > 1 ? `<span class="chip">×${c.finds.length}</span>` : '');
-const carImg = (f, alt) => `<img src="${pic(f)}" alt="${esc(alt)}" draggable="false">`;
+const chips = (c) => c.versions.slice(0, 2).map((v) => `<span class="chip v">${esc(v)}</span>`).join('') + (c.classic ? '<span class="chip">Clássico</span>' : '') + `<span class="chip ${tierClass(c)}">${tierOf(c.finds.length).name}${c.finds.length > 1 ? ' ×' + c.finds.length : ''}</span>`;
+const carImg = (f, alt) => `<img src="${src(f)}" alt="${esc(alt)}" draggable="false">`;
+const tierClass = (c) => 't' + tierOf(c.finds.length).i;
+const pct = (a, b) => Math.min(100, a / b * 100) + '%';
+const badge = () => `<a class="lv" href="#jogo" aria-label="Nível ${game.level}, ${game.title}. Ver missões e conquistas"><b>${game.level}</b><span>${game.title}<i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></span></a>`;
 const BG = '<div class="low"></div><div class="floor"></div>';
 
 let current = '';
 function garage() {
   document.body.classList.add('on-stage');
-  const note = !conf.get('key') ? '<a class="pill" href="#definicoes">Juntar a chave</a>' : pending.length ? `<a class="pill" href="#fila">${many(pending.length, 'foto', 'fotos')} por identificar</a>` : finds.filter((f) => f.at > (+conf.get('backup') || 0)).length >= 15 ? '<a class="pill" href="#definicoes">Fazer cópia</a>' : '';
-  const bar = (t) => `<div class="bar">${note || `<span>${t}</span>`}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div>`;
+  // Uma só linha de aviso: primeiro o que bloqueia, depois a missão mais perto do fim
+  const quest = game.missions.filter((m) => !m.done).sort((a, b) => b.n / b.goal - a.n / a.goal)[0];
+  const [to, text, side] = !conf.get('key') ? ['definicoes', 'Falta a chave do Gemini', 'Juntar'] : pending.length ? ['fila', `${many(pending.length, 'foto', 'fotos')} por identificar`, 'Ver'] : finds.filter((f) => f.at > (+conf.get('backup') || 0)).length >= 15 ? ['definicoes', 'Tens scans sem cópia', 'Guardar'] : quest ? ['jogo', quest.text, `${quest.n}/${quest.goal}`] : ['jogo', 'Missões da semana completas', ''];
+  const note = `<a class="quest" href="#${to}"><span>${esc(text)}</span><b>${side}</b></a>`;
+  const bar = () => `<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Definições">${GEAR}</a><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div>`;
   const shoot = `<a class="btn w big" href="#scan">${CAM}Apanhar um carro</a>`;
   if (!cards.length) {
-    view.innerHTML = `<section class="stage">${BG}${bar('O teu stand')}<h1 class="name two-l" style="font-size:84px;margin-top:18px">Falta aqui um carro</h1><div class="car" style="margin:0 -6px;cursor:default">${shape('c', 'silh')}</div><p class="say">Fotografa um carro na rua e ele fica estacionado aqui.</p>${shoot}</section>`;
+    view.innerHTML = `<section class="stage">${BG}${bar()}<h1 class="name two-l" style="font-size:84px;margin-top:18px">Falta aqui um carro</h1><div class="car none">${shape('c', 'silh')}</div><p class="say">Fotografa um carro na rua e ele fica estacionado aqui.</p>${note}${shoot}</section>`;
     const st = $('.stage'); paint(st, null, 0); horizon(st); themeOf(st); return;
   }
   const list = [...cards].sort((a, b) => b.last - a.last); let i = Math.max(0, list.findIndex((c) => c.key === current));
-  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar(many(cards.length, 'carro no stand', 'carros no stand'))}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img${hasCut(f) ? '' : ' class="ph"'} src="${pic(f)}" alt="" loading="lazy"></button>`; }).join('')}</div>${shoot}</section>`;
+  view.innerHTML = `<section class="stage" aria-roledescription="carrossel">${BG}${bar()}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${src(f)}" alt="" loading="lazy"></button>`; }).join('')}</div>${note}${shoot}</section>`;
   const st = $('.stage'), car = $('.car'), thumbs = [...view.querySelectorAll('[data-n]')];
   const show = (n, dir) => {
     if (n < 0 || n >= list.length) return;
@@ -81,7 +89,7 @@ function garage() {
     paint(st, f, c.rarity); themeOf(st);
     $('.make').innerHTML = esc(makeOf(c)) + chips(c); $('.name').textContent = nameOf(c); fit($('.name'));
     $('.facts').innerHTML = factsRow(f, c.rarity);
-    car.className = `car ${hasCut(f) ? '' : 'photo'} ${dir > 0 ? 'r' : dir < 0 ? 'l' : ''}`; car.innerHTML = carImg(f, ''); car.setAttribute('aria-label', `Ver ficha: ${makeOf(c)} ${nameOf(c)}`);
+    car.className = `car ${tierClass(c)} ${dir > 0 ? 'r' : dir < 0 ? 'l' : ''}`; car.innerHTML = carImg(f, ''); car.setAttribute('aria-label', `Ver ficha: ${makeOf(c)} ${nameOf(c)}`);
     thumbs.forEach((t, k) => t.setAttribute('aria-current', k === i));
     const s = $('.strip'), t = thumbs[i]; s.scrollTo({ left: t.offsetLeft - (s.clientWidth - t.offsetWidth) / 2, behavior: dir ? 'smooth' : 'instant' });
     horizon(st);
@@ -106,30 +114,25 @@ function park() {
     (extra.length ? `<h2>Fora do catálogo</h2><p class="mut">Descobertas especiais que não têm lugar marcado.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
   view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
-const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img${hasCut(f) ? '' : ' class="ph"'} src="${pic(f)}" alt="" loading="lazy">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
+const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${src(f)}" alt="" loading="lazy">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
 function floor(bid) {
   const k = BRANDS.findIndex((x) => x.id === bid), b = BRANDS[k]; if (!b) return go('parque');
   const map = new Map(cards.map((c) => [c.key, c])), n = b.models.filter((m) => map.has(m.key)).length, left = b.models.length - n;
   view.innerHTML = top(b.make, 'parque', `${n}/${b.models.length}`) + `<div class="body"><p class="mut">Piso ${k + 1}. ${left ? `${many(left, 'lugar livre', 'lugares livres')}.` : 'Está cheio!'}</p><div class="bays">${b.models.map((m) => map.has(m.key) ? bay(map.get(m.key)) : `<div class="bay">${shape(m.shape)}${esc(m.name)}<small>${RARITY[m.rarity]}</small></div>`).join('')}</div></div>${dock}`;
 }
+/* ---------- Nível, missões e conquistas ---------- */
+function gamePage() {
+  const g = game, left = daysLeft(Date.now()), done = g.awards.filter((a) => a.done).length;
+  view.innerHTML = `<header class="head"><div class="bar">${back('')}<span class="sp"></span><a class="ico" href="#parque" aria-label="Ver o parque, por marca">${GRID}</a></div><div class="rank">${wheel(g.level, 'lvup')}<div><h1>${g.title}</h1><p>${eur(g.xp)} pontos</p></div></div><div class="xp"><i style="--v:${pct(g.xp - g.from, g.to - g.from)}"></i></div><p class="xpt"><span>Nível ${g.level}</span><span>Faltam ${eur(g.to - g.xp)} para o ${g.level + 1}</span></p></header>
+    <div class="body"><h2 style="margin-top:4px">Missões da semana</h2><p class="mut">${left === 1 ? 'Acabam hoje.' : `Acabam daqui a ${left} dias.`} As três juntas dão mais ${g.bonus} pontos.</p>${g.missions.map((m) => `<div class="mis${m.done ? ' ok' : ''}"><b>${esc(m.text)}</b><span>${m.done ? 'Feita' : `${m.n}/${m.goal}`}</span><div><i style="--v:${pct(m.n, m.goal)}"></i></div><small>+${m.xp} pontos</small></div>`).join('')}
+    <div class="streak"><b>${g.streak}</b><span>${g.streak === 1 ? 'semana seguida' : 'semanas seguidas'} com scans.${g.streak && !g.thisWeek ? ' Faz um esta semana para não perderes a série.' : ''}</span></div>
+    <h2>Conquistas <small>${done}/${g.awards.length}</small></h2><div class="aw">${[...g.awards].sort((a, b) => b.done - a.done || b.n / b.goal - a.n / a.goal).map((a) => `<div class="${a.done ? 'on' : ''}">${wheel(a.mark, a.done ? 't2' : 'off')}<b>${esc(a.name)}</b><small>${esc(a.text)}</small><span>${a.done ? `+${a.xp}` : a.goal > 1 ? `${a.n}/${a.goal}` : `vale ${a.xp}`}</span></div>`).join('')}</div>
+    <h2>Como se ganham pontos</h2><dl class="how">${[1, 2, 3, 4, 5].map((n) => `<dt>Modelo novo ${RARITY[n].toLowerCase()}</dt><dd>${[0, 10, 25, 60, 150, 400][n]}</dd>`).join('')}<dt>Marca nova</dt><dd>20</dd><dt>Clássico</dt><dd>30</dd><dt>Versão nova</dt><dd>15</dd><dt>Repetido, noutro dia</dt><dd>um quinto</dd><dt>Piso completo</dt><dd>500</dd></dl><p class="mut">Os repetidos sobem o nível da carta: Prata à 3.ª vez, Ouro à 6.ª e Diamante à 12.ª.</p></div>${dock}`;
+}
 function queue() {
   if (!pending.length) return go('');
   view.innerHTML = top('Por identificar', '') + `<div class="body"><p>Toca numa foto para saber que carro é.</p><div class="queue">${pending.map((p) => `<a href="#foto/${p.id}" aria-label="Foto de ${date(p.at)}"><img src="${src(p)}" alt="" loading="lazy"></a>`).join('')}</div></div>${dock}`;
 }
-
-/* ---------- Recortes em segundo plano ---------- */
-const cuts = new Map();
-// A mesma foto pode existir em vários objetos (fila, stand): o trabalho faz-se uma vez e aplica-se a todos
-async function cutLater(f, store) {
-  if (f.cutTried) return;
-  if (!cuts.has(f.id)) cuts.set(f.id, cutOut(f.photo).then((r) => ({ cut: r?.cut || null, tint: r?.tint || [0, 0], cutTried: true })));
-  let r; try { r = await cuts.get(f.id); } catch { cuts.delete(f.id); return; /* sem modelo ou sem memória: fica a foto */ }
-  Object.assign(f, r);
-  const now = (store === 'pending' ? pending : finds).find((x) => x.id === f.id);
-  if (now) { Object.assign(now, r); await put(store, now); }
-}
-// Scans antigos também ganham recorte, um a um
-async function cutOld() { for (const f of [...finds]) if (!f.cutTried && !document.hidden) { await cutLater(f, 'finds'); if (f.cut) { cards = toCards(finds); if (!location.hash.slice(1) && $('.stage .strip')) garage(); } else if (!f.cutTried) return; } }
 
 /* ---------- Câmara ---------- */
 let stream, turn = 0;
@@ -164,23 +167,22 @@ async function scan() {
   };
 }
 async function review(orig, me) {
-  view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"></div><p class="tip" role="status"><span class="spin" style="vertical-align:-5px"></span> A tapar caras e matrículas…</p><div class="acts"><button class="btn" id="again">Repetir</button><button id="send" class="btn y" disabled>Que carro é?</button></div></section>`;
+  view.innerHTML = `<section class="camv"><div class="bar">${back('')}</div><div class="finder"></div><p class="tip" role="status"><span class="spin" style="vertical-align:-5px"></span> A tapar caras…</p><div class="acts"><button class="btn" id="again">Repetir</button><button id="send" class="btn y" disabled>Que carro é?</button></div></section>`;
   const c = Object.assign(document.createElement('canvas'), { width: orig.width, height: orig.height }), g = c.getContext('2d');
   $('.finder').append(c); g.drawImage(orig, 0, 0);
   let auto = [], mine = [];
   const draw = () => { g.drawImage(orig, 0, 0); for (const b of [...auto, ...mine]) hide(g, b); };
   $('#again').onclick = () => { if (mine.length) { mine.pop(); draw(); label(); } else route(); };
   let state = '';
-  const label = () => { $('.tip').innerHTML = `${state}<br><small>Escapou alguma? Toca nela para a tapar.</small>`; $('#again').textContent = mine.length ? 'Desfazer' : 'Repetir'; };
-  c.onclick = (e) => { const r = c.getBoundingClientRect(), s = c.width * 0.09; mine.push({ type: 'spot', x: (e.clientX - r.left) / r.width * c.width - s / 2, y: (e.clientY - r.top) / r.height * c.height - s / 2, w: s, h: s }); draw(); if (state) label(); };
+  const label = () => { $('.tip').innerHTML = `${state}<br><small>Queres tapar mais alguma coisa? Toca nela.</small>`; $('#again').textContent = mine.length ? 'Desfazer' : 'Repetir'; };
+  c.onclick = (e) => { const r = c.getBoundingClientRect(), s = c.width * 0.09; mine.push({ x: (e.clientX - r.left) / r.width * c.width - s / 2, y: (e.clientY - r.top) / r.height * c.height - s / 2, w: s, h: s }); draw(); if (state) label(); };
   try {
-    auto = await findPrivate(orig);
+    auto = await findFaces(orig);
     if (me !== turn) return;
-    const p = auto.filter((b) => b.type === 'plate').length, f = auto.length - p;
-    state = auto.length ? `Tapei ${[p && many(p, 'matrícula', 'matrículas'), f && many(f, 'cara', 'caras')].filter(Boolean).join(' e ')}.` : 'Não encontrei caras nem matrículas.';
+    state = auto.length ? `Tapei ${many(auto.length, 'cara', 'caras')}.` : 'Não encontrei caras na foto.';
   } catch {
     if (me !== turn) return;
-    state = '<b>A desfocagem automática falhou.</b> Tapa tu as caras e matrículas antes de continuar.';
+    state = '<b>A desfocagem automática falhou.</b> Tapa tu as caras antes de continuar.';
   }
   draw(); label();
   $('#send').disabled = false;
@@ -189,7 +191,7 @@ async function review(orig, me) {
     const k = Math.min(1, 1280 / c.width), o = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * k), height: Math.round(c.height * k) });
     o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
     const photo = await new Promise((r) => o.toBlob(r, 'image/jpeg', 0.86));
-    try { const p = { id: id(), at: Date.now(), photo }; await put('pending', p); cutLater(p, 'pending'); navigator.storage?.persist?.(); await refresh(); location.replace('#foto/' + p.id); }
+    try { const p = { id: id(), at: Date.now(), photo }; await put('pending', p); navigator.storage?.persist?.(); await refresh(); location.replace('#foto/' + p.id); }
     catch { e.target.disabled = false; toast('Não consegui guardar a foto. O telemóvel pode estar sem espaço.'); }
   };
 }
@@ -243,31 +245,45 @@ async function save(p, m, d, why) {
   document.body.classList.add('on-stage'); scrollTo(0, 0);
   view.innerHTML = `<section class="stage enter">${BG}<div class="door"><p role="status"><span class="spin"></span><span id="say">A abrir o portão…</span></p></div></section>`;
   const st = $('.stage'); paint(st, null, 1);
-  // O recorte começou quando a foto foi tirada; aqui só se espera que acabe
-  const cutting = Promise.race([cutLater(p, 'pending'), new Promise((r) => setTimeout(r, 30000))]);
   if (!d) {
     $('#say').textContent = 'A preencher a ficha…';
     try { d = await details(m.make, m.model, p.photo); } catch { toast('Ficou sem detalhes. Podes pedi-los mais tarde na ficha.'); }
   }
-  if (me === turn && !p.cut && !p.cutTried) $('#say').textContent = 'A tirar o carro da fotografia…';
-  await cutting;
-  const f = { id: p.id, at: p.at, photo: p.photo, cut: p.cut || null, tint: p.tint || [0, 0], cutTried: !!p.cutTried, ...m, ...facts(d), confidence: pos(d?.confidence), doubt: why };
-  const before = cards.find((c) => c.key === f.key), was = before?.rarity || 0, vers = before?.versions.length || 0;
-  try { await put('finds', f); await del('pending', p.id); cuts.delete(p.id); } catch { toast('Não consegui guardar. O telemóvel pode estar sem espaço.'); return route(); }
+  const f = { id: p.id, at: p.at, photo: p.photo, ...m, ...facts(d), confidence: pos(d?.confidence), doubt: why };
+  const before = cards.find((c) => c.key === f.key), was = before?.rarity || 0, vers = before?.versions.length || 0, old = game, oldTier = before ? tierOf(before.finds.length).i : 0;
+  try { await put('finds', f); await del('pending', p.id); } catch { toast('Não consegui guardar. O telemóvel pode estar sem espaço.'); return route(); }
   await refresh();
-  if (!f.cutTried) cutLater(f, 'finds');
   if (me !== turn) return;
   const c = cards.find((x) => x.key === f.key), b = c.cat && BRANDS.find((x) => x.make === c.cat.make), n = b ? b.models.filter((x) => cards.some((y) => y.key === x.key)).length : 0, left = b ? b.models.length - n : 0;
   current = c.key;
   const title = !before ? (c.cat ? 'Acabou de entrar' : 'Descoberta especial') : c.rarity > was ? 'Subiu de raridade!' : c.versions.length > vers ? 'Nova versão!' : 'Já cá tinhas um';
   const say = !c.cat ? 'Não está no catálogo, mas tem lugar no teu stand.' : before ? `É a ${c.finds.length}.ª vez que apanhas este modelo.` : left ? `É o teu ${n}.º ${b.make}. ${left === 1 ? 'Falta 1' : `Faltam ${left}`} para encheres o piso.` : `Encheste o piso da ${b.make}!`;
   const r = rarityOf(f); paint(st, f, r); themeOf(st);
-  st.insertAdjacentHTML('beforeend', `<div class="bar"><span>${title}</span><span class="sp"></span>${hasCut(f) ? '<button id="cut" class="btn" style="width:auto;min-height:46px;font-size:15px;padding:8px 16px">Acertar o recorte</button>' : ''}</div><div class="make">${esc(makeOf(c))}${f.version ? `<span class="chip v">${esc(f.version)}</span>` : ''}${c.classic ? '<span class="chip">Clássico</span>' : ''}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car${hasCut(f) ? '' : ' photo'}">${carImg(f, `${makeOf(c)} ${nameOf(c)}`)}</div><div class="facts">${factsRow(f, r)}</div><p class="say">${esc(say)}</p><div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px"><a class="btn" href="${link(c)}">Ver ficha</a><a class="btn w" href="#">Estacionar</a></div>`);
-  if ($('#cut')) $('#cut').onclick = () => trim(f);
+  const x = game.log.get(f.id), gained = game.xp - old.xp, tier = tierOf(c.finds.length);
+  st.insertAdjacentHTML('beforeend', `<div class="bar"><span>${title}</span></div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}">${carImg(f, full(makeOf(c), nameOf(c)))}</div><div class="win"><div><b id="pts">+${gained}</b><span>pontos</span></div><ul>${[...x.lines, ...(gained > x.gain ? [['Missões e conquistas', gained - x.gain]] : [])].map(([t, n]) => `<li>${t}<b>+${n}</b></li>`).join('') || '<li>Este modelo já deu pontos hoje</li>'}</ul></div><p class="say">${esc(say)}${tier.next && before ? ` ${tier.next[1] - c.finds.length === 1 ? 'Falta 1' : 'Faltam ' + (tier.next[1] - c.finds.length)} para a carta ${tier.next[0]}.` : ''}</p><div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px"><a class="btn" href="${link(c)}">Ver ficha</a><a class="btn w" href="#">Estacionar</a></div>`);
   fit($('.name')); horizon(st);
+  // Prémios que este scan desbloqueou, mostrados um a um
+  const prizes = [
+    ...(tier.i > oldTier ? [{ cls: 't' + tier.i, mark: '×' + tier.at, kind: `Carta ${tier.name}`, name: full(makeOf(c), nameOf(c)), text: `Já apanhaste este modelo ${c.finds.length} vezes.` }] : []),
+    ...game.missions.filter((m, i) => m.done && !(old.missions[i].text === m.text && old.missions[i].done)).map((m) => ({ cls: 'q', mark: 'OK', kind: 'Missão completa', name: m.text, text: `+${m.xp} pontos` })),
+    ...(game.missions.every((m) => m.done) && !old.missions.every((m) => m.done) ? [{ cls: 't3', mark: '3/3', kind: 'Semana perfeita', name: 'Três em três', text: `+${game.bonus} pontos` }] : []),
+    ...game.awards.filter((a, i) => a.done && !old.awards[i].done).map((a) => ({ cls: 't2', mark: a.mark, kind: 'Conquista', name: a.name, text: `${a.text}. +${a.xp} pontos` })),
+    ...(game.level > old.level ? [{ cls: 'lvup', mark: game.level, kind: 'Subiste de nível', name: game.title, text: `Nível ${game.level + 1} daqui a ${eur(game.to - game.xp)} pontos` }] : [])];
   await $('.car img').decode?.().catch(() => {});
   requestAnimationFrame(() => $('.door')?.classList.add('up'));
   setTimeout(() => $('.door.up')?.remove(), 1400);
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  if (!calm && gained > 0) { const e = $('#pts'), t0 = performance.now() + 1500; e.textContent = '+0'; const tick = (t) => { if (!e.isConnected) return; const k = Math.min(1, Math.max(0, (t - t0) / 700)); e.textContent = '+' + Math.round(gained * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+  setTimeout(() => { if (me === turn) award(prizes); }, calm ? 600 : 2900);
+}
+const wheel = (mark, cls = '') => `<div class="wheel ${cls}" aria-hidden="true"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" class="ty"/><circle cx="50" cy="50" r="37" class="rm"/>${[0, 72, 144, 216, 288].map((a) => `<path d="M43 50L40 12Q50 9 60 12L57 50Z" class="sp" transform="rotate(${a} 50 50)"/>`).join('')}<circle cx="50" cy="50" r="19" class="hb"/></svg><b${String(mark).length > 3 ? ' class="s"' : ''}>${esc(mark)}</b></div>`;
+function award(list) {
+  if (!list.length) return;
+  const p = list.shift(), d = document.createElement('div');
+  d.className = 'prize ' + p.cls; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', p.kind);
+  d.innerHTML = `<p>${esc(p.kind)}</p>${wheel(p.mark, p.cls)}<h2>${esc(p.name)}</h2><p>${esc(p.text)}</p><button class="btn y big">${list.length ? 'Seguinte' : 'Boa!'}</button>`;
+  $('.stage')?.append(d); navigator.vibrate?.(60);
+  const b = $('button', d); b.focus(); b.onclick = () => { d.remove(); award(list); };
 }
 function picker(head, done, back) {
   view.innerHTML = head + `<label>Procura a marca ou o modelo<input id="q" autocomplete="off" placeholder="Ex.: Renault Clio"></label><div class="res" id="res"></div><button id="back" class="btn quiet">Voltar</button>`;
@@ -291,14 +307,14 @@ function card(key, fid) {
   const c = cards.find((x) => x.key === key); if (!c) return go('');
   document.body.classList.add('on-stage'); current = key;
   const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
-  const rows = [['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Geração', f.generation], ['Carroçaria', f.body], ['Anos', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)]].filter((x) => x[1]);
-  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car${hasCut(f) ? '' : ' photo'}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
+  const rows = [['Preço estimado', span(f.priceMin, f.priceMax, ' €')], ['Cor', f.color], ['Geração', f.generation], ['Carroçaria', f.body], ['Anos', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom} a ${f.yearTo}`)], ['Potência', span(f.powerMin, f.powerMax, ' cv')], ['Motores', f.engines], ['Combustível', f.fuel], ['Encontrado', date(f.at)], ['Pontos deste scan', String(game.log.get(f.id)?.gain ?? 0)]].filter((x) => x[1]);
+  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Piso ${esc(c.cat.make)}</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
     (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Foto de ${date(x.at)}"><img src="${src(x)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') +
-    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><button id="edit" class="btn w">Corrigir dados</button><button id="cut" class="btn">Acertar o recorte</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
+    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">Os dados são estimativas da IA a partir da foto${f.priceAt ? `, feitas em ${date(f.priceAt)}` : ''}. O preço é o de um usado normal em Portugal, não o deste carro.</p><div class="stack"><button id="edit" class="btn w">Corrigir dados</button><button id="est" class="btn">${f.priceMin ? 'Estimar outra vez' : 'Pedir detalhes à IA'}</button><button id="rm" class="btn quiet danger">Apagar este scan</button></div></div>`;
   const st = $('.stage'); for (const e of [st, $('.sheet')]) paint(e, f, r); $('.sheet').style.setProperty('--low', 'oklch(.3 calc(var(--c)*.75) var(--h))');
   themeOf(st); fit($('.name')); horizon(st);
   view.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => card(key, b.dataset.f));
-  $('#edit').onclick = () => edit(f); $('#cut').onclick = () => trim(f);
+  $('#edit').onclick = () => edit(f);
   $('#est').onclick = async (e) => {
     const me = turn; e.target.disabled = true; e.target.textContent = 'A perguntar…';
     try { Object.assign(f, facts(await details(f.make, f.model, f.photo))); await put('finds', f); await refresh(); toast('Ficha atualizada.'); } catch (x) { toast(x.message); }
@@ -324,50 +340,13 @@ function edit(f) {
   };
 }
 
-
-// Apagar com o dedo o que não é o carro
-async function trim(f) {
-  const me = ++turn;
-  view.innerHTML = `<section class="stage">${BG}<div class="bar"><button class="ico" id="no" aria-label="Voltar">${BACK}</button><span class="sp"></span><button class="btn" id="undo" style="width:auto;min-height:46px;font-size:16px" disabled>Desfazer</button></div><p class="tip" style="margin:12px 0 0">Passa o dedo por cima do que não é o carro.</p><div class="pad"><span class="spin"></span></div><label style="color:#fff;margin:0 0 8px">Tamanho da borracha<input id="size" type="range" min="2" max="16" value="6" style="padding:0;border:0;background:none;accent-color:#fff"></label><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn" id="redo">Recomeçar</button><button class="btn w" id="ok" disabled>Guardar</button></div><button class="btn quiet" id="photo">${f.usePhoto ? 'Usar o recorte' : 'Usar a foto inteira'}</button></section>`;
-  scrollTo(0, 0); paint($('.stage'), f, rarityOf(f)); $('.stage').style.setProperty('--hz', '62%');
-  const leave = () => { turn++; history.replaceState(null, '', link(f)); card(f.key, f.id); };
-  const keep = async (x) => { Object.assign(f, x); await put('finds', f); await refresh(); toast('Guardado.'); leave(); };
-  $('#no').onclick = leave;
-  $('#photo').onclick = () => keep({ usePhoto: !f.usePhoto });
-  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), past = [];
-  const load = async (fresh) => {
-    let cut = f.cut;
-    if (fresh || !cut) { $('.pad').innerHTML = '<span class="spin"></span>'; $('#ok').disabled = true; try { cut = (await cutOut(f.photo))?.cut; } catch { cut = null; } }
-    if (me !== turn) return;
-    if (!cut) { $('.pad').innerHTML = '<p>Não consegui separar o carro nesta foto. Usa a foto inteira.</p>'; return; }
-    const b = await createImageBitmap(cut); if (me !== turn) return;
-    c.width = b.width; c.height = b.height; g.drawImage(b, 0, 0); past.length = 0; $('#undo').disabled = true; $('.pad').replaceChildren(c); $('#ok').disabled = false;
-  };
-  $('#redo').onclick = () => load(true);
-  $('#undo').onclick = () => { if (past.length) g.putImageData(past.pop(), 0, 0); $('#undo').disabled = !past.length; };
-  let last = null;
-  const at = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * c.width, (e.clientY - r.top) / r.height * c.height]; };
-  const rub = (p) => { g.save(); g.globalCompositeOperation = 'destination-out'; g.lineCap = 'round'; g.lineWidth = c.width * $('#size').value / 100; g.beginPath(); g.moveTo(...last); g.lineTo(p[0] + 0.01, p[1]); g.stroke(); g.restore(); last = p; };
-  c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); past.push(g.getImageData(0, 0, c.width, c.height)); if (past.length > 10) past.shift(); $('#undo').disabled = false; last = at(e); rub(last); };
-  c.onpointermove = (e) => { if (last) rub(at(e)); };
-  c.onpointerup = c.onpointercancel = () => { last = null; };
-  $('#ok').onclick = async () => {
-    const d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
-    for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (d[(y * c.width + x) * 4 + 3] > 40) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 2); y1 = Math.max(y1, y + 2); }
-    if (x1 - x0 < 40 || y1 - y0 < 20) return toast('Apagaste o carro todo. Usa Desfazer.');
-    const o = Object.assign(document.createElement('canvas'), { width: x1 - x0, height: y1 - y0 }); o.getContext('2d').drawImage(c, -x0, -y0);
-    await keep({ cut: await toBlob(o), tint: tintOf(o), cutTried: true, usePhoto: false });
-  };
-  load(false);
-}
-
 /* ---------- Definições ---------- */
 function settings() {
   const key = conf.get('key'), model = conf.get('model') || DEFAULT_MODEL, b = +conf.get('backup');
   view.innerHTML = top('Definições', '') +
     `<div class="body" style="padding-bottom:32px"><h2 style="margin-top:0">Chave do Gemini</h2><p>Cria uma chave gratuita no <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, sem associar cartão. Fica só neste telemóvel e nunca entra na cópia de segurança.</p><label>Chave<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>Modelo de IA<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="btn y">Verificar e guardar</button>
     <h2>Cópia de segurança</h2><p>O teu stand vive só neste telemóvel. Guarda uma cópia de vez em quando, por exemplo no Google Drive.</p><p class="mut">${b ? 'Última cópia: ' + date(b) : 'Ainda não fizeste nenhuma cópia.'}</p><div class="stack"><button id="exp" class="btn k"${finds.length + pending.length ? '' : ' disabled'}>Guardar cópia</button><button id="imp" class="btn">Recuperar de uma cópia</button><input id="file" type="file" hidden></div>
-    <h2>Privacidade</h2><p>As caras e as matrículas são tapadas no telemóvel, antes de a foto ser guardada ou enviada. A foto tapada vai para a Google, que no plano gratuito a pode usar para melhorar os seus produtos.</p><p id="det" class="mut">A verificar o detetor…</p>
+    <h2>Privacidade</h2><p>As caras são tapadas no telemóvel, antes de a foto ser guardada ou enviada. As matrículas ficam visíveis. A foto vai para a Google, que no plano gratuito a pode usar para melhorar os seus produtos.</p><p id="det" class="mut">A verificar o detetor…</p>
     <h2>Apagar</h2><button id="wipe" class="btn danger">Apagar todos os carros</button></div>`;
   $('#model').onchange = (e) => conf.set('model', e.target.value);
   $('#check').onclick = async (e) => {
@@ -394,25 +373,29 @@ function settings() {
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return; e.target.value = ''; $('#imp').disabled = true; $('#imp').textContent = 'A recuperar…';
     try { const r = await importAll(f); toast(`Recuperei ${many(r.n, 'scan', 'scans')}.${r.bad ? ` ${many(r.bad, 'linha danificada ignorada', 'linhas danificadas ignoradas')}.` : ''}`); } catch (x) { toast(x.message || 'Não consegui ler a cópia.'); }
-    forgetAll(); await refresh(); cutOld(); if (location.hash === '#definicoes') settings();
+    forgetAll(); await refresh(); if (location.hash === '#definicoes') settings();
   };
   let armed; $('#wipe').onclick = async (e) => {
     if (!armed) { armed = true; e.target.textContent = 'Toca outra vez: apaga tudo, sem volta'; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = 'Apagar todos os carros'; }, 5000); return; }
     await wipe(); forgetAll(); await refresh(); toast('Stand apagado.'); settings();
   };
-  warmUp().then(() => { if ($('#det')) $('#det').textContent = 'Detetor pronto. A descarregar o recorte dos carros…'; return warmCut(); }).then(() => 'Detetor e recorte prontos, mesmo sem internet.', () => 'Falta descarregar o detetor ou o recorte. Liga-te à internet e volta aqui.').then((t) => { if ($('#det')) $('#det').textContent = t; });
+  warmUp().then(() => 'Detetor de caras pronto, mesmo sem internet.', () => 'Falta descarregar o detetor de caras. Liga-te à internet e volta aqui.').then((t) => { if ($('#det')) $('#det').textContent = t; });
 }
 
 /* ---------- Navegação ---------- */
 function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage'); themeOf();
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
-  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || garage)();
+  ({ parque: park, caderneta: park, piso: () => floor(arg), marca: () => floor(arg), fila: queue, jogo: gamePage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || garage)();
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
 addEventListener('resize', () => { const s = $('.stage'), n = $('.stage .name'); if (s) { if (n && cards.length) fit(n); horizon(s); } });
 document.addEventListener('visibilitychange', () => { if (location.hash !== '#scan') return; if (document.hidden) { if (stream) { stopCam(); view.dataset.paused = 1; } } else if (view.dataset.paused) { delete view.dataset.paused; route(); } });
 try { await refresh(); route(); } catch (e) { console.error(e); view.innerHTML = '<div class="body"><h2>Não consigo abrir o stand</h2><p>O Chrome está a bloquear o armazenamento deste site. Sai do modo anónimo ou liberta espaço, e volta a abrir a app.</p></div>'; }
-const start = () => setTimeout(() => warmUp().then(warmCut).then(cutOld).catch(() => {}), 1500);
+const start = () => setTimeout(async () => {
+  // Limpa os recortes da versão anterior, que ocupavam espaço
+  for (const f of finds) if ('cut' in f) { delete f.cut; delete f.tint; delete f.cutTried; delete f.usePhoto; await put('finds', f).catch(() => {}); }
+  warmUp().catch(() => {});
+}, 1500);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(start, start); else start();

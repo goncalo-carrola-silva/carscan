@@ -5,10 +5,11 @@ Instala-se no Android a partir do Chrome e não precisa de servidor.
 
 ## O que faz
 
-- Fotografa o carro com uma moldura e tapa caras e matrículas **no telemóvel**, antes de guardar ou enviar.
+- Fotografa o carro com uma moldura e tapa caras **no telemóvel**, antes de guardar ou enviar.
 - Identifica o modelo com o Gemini. Lê a foto duas vezes e avisa quando há dúvida.
 - Guarda uma ficha com ano, preço estimado, cor, raridade e potência.
-- Recorta o carro da fotografia, no telemóvel, e mostra-o num cenário da cor da pintura.
+- Mostra cada carro num cenário da cor da pintura.
+- Tem pontos, níveis, missões semanais, conquistas e cartas que sobem de Bronze a Diamante.
 - Mostra o progresso num parque com um piso por marca.
 - Funciona sem internet: as fotos ficam em fila para identificar mais tarde.
 
@@ -30,13 +31,12 @@ A cópia de segurança (Definições) inclui as fotos, mas não a chave.
 Não há compilação. Para experimentar: `python3 -m http.server` nesta pasta. Testes das regras: `npm test`.
 
 - `js/catalog.js`: marcas, modelos e raridade. É aqui que se acrescentam carros.
-- `js/match.js`: regras do jogo.
+- `js/match.js`: ligação ao catálogo, dúvida e raridade.
+- `js/game.js`: pontos, missões e conquistas, calculados a partir dos scans.
 - `sw.js`: muda `VERSION` a cada publicação, para o telemóvel receber a atualização.
 
 ## Componentes de terceiros
 
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), em `vendor/ort`
-- Detetor de matrículas de [open-image-models](https://github.com/ankandrew/open-image-models) (MIT), em `models/plates.onnx`
 - Detetor de caras [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT), em `models/faces.onnx`
-- Recorte do carro: modelo silueta, uma redução do [U²-Net](https://github.com/xuebinqin/U-2-Net) (Apache 2.0) distribuída pelo [rembg](https://github.com/danielgatis/rembg), em `models/cutout.onnx.gz`
 - Tipo de letra [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL), em `fonts`

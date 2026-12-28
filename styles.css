@@ -100,7 +100,7 @@ dl{display:grid;grid-template-columns:auto 1fr;margin:0 0 18px}dt,dd{margin:0;pa
 .spot{display:flex;flex-direction:column;justify-content:flex-end;padding:10px 12px 12px;text-decoration:none;border-bottom:5px solid #000;min-height:0}.spot:nth-child(odd){border-right:5px solid #000}.spot:active{background:#ffffff1f}
 .spot b{font-size:30px;font-weight:900;font-stretch:64%;line-height:1.05}.spot span{font-size:15px;font-weight:500}
 .spot .art{flex:1;min-height:0;display:flex;align-items:center;margin-bottom:8px;overflow:hidden}.spot .silh{height:100%;max-height:70px;width:auto;max-width:100%}
-.fan{position:relative;width:100%;height:100%;max-height:92px}.fan img{position:absolute;top:0;height:86%;aspect-ratio:4/3;object-fit:cover;border:3px solid #fff}.fan img:nth-last-child(1){left:0;bottom:0;top:auto}.fan img:nth-last-child(2){left:13%;top:7%}.fan img:nth-last-child(3){left:25%}
+.fan{position:relative;width:100%;height:100%;max-height:92px}.fan img{position:absolute;top:0;height:86%;aspect-ratio:4/3;object-fit:cover;border:3px solid #000}.fan img:nth-last-child(1){left:0;bottom:0;top:auto}.fan img:nth-last-child(2){left:13%;top:7%}.fan img:nth-last-child(3){left:25%}
 .spot .lots{margin:0;gap:3px;align-content:center}.spot .lots i{width:8px;height:13px;border-color:#ffffff80}.spot .lots i.on{border-color:var(--yel)}
 .mini{width:100%;display:grid;gap:9px}.mini i{height:13px;background:linear-gradient(var(--yel),var(--yel)) 0/var(--v) 100% no-repeat #ffffff45}
 .spot .wheel{width:auto;height:100%;max-height:84px}.spot .wheel b{font-size:19px;line-height:1}

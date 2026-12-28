@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { play, levelOf, levelAt, tierOf, colorOf, weekOf, missionsOf, daysLeft } from '../js/game.js';
+import { play, levelOf, levelAt, tierOf, colorOf, colorToEnglish, weekOf, missionsOf, daysLeft } from '../js/game.js';
 const t = (d, h = 12) => new Date(2026, 11, d, h).getTime();
 let n = 0; const f = (key, at, o = {}) => ({ id: 'i' + n++, key, make: key.split('|')[0], model: key.split('|')[1], at, yearTo: 2022, version: '', color: '', ...o });
 
 test('níveis', () => {
-  assert.equal(levelOf(0).level, 1); assert.equal(levelOf(99).level, 1); assert.equal(levelOf(100).level, 2); assert.equal(levelOf(levelAt(10)).level, 10); assert.equal(levelOf(0).title, 'Peão');
-  assert.deepEqual([1, 2, 3, 6, 12, 40].map((x) => tierOf(x).name), ['Bronze', 'Bronze', 'Prata', 'Ouro', 'Diamante', 'Diamante']);
+  assert.equal(levelOf(0).level, 1); assert.equal(levelOf(99).level, 1); assert.equal(levelOf(100).level, 2); assert.equal(levelOf(levelAt(10)).level, 10); assert.equal(levelOf(0).title, 'Rookie');
+  assert.deepEqual([1, 2, 3, 6, 12, 40].map((x) => tierOf(x).name), ['Bronze', 'Bronze', 'Silver', 'Gold', 'Diamond', 'Diamond']);
 });
 test('pontos por scan', () => {
   const a = f('renault|clio', t(28)), b = f('renault|clio', t(28, 13)), c = f('renault|clio', t(29)), d = f('lamborghini|huracan', t(29), { version: 'STO' }), e = f('renault|clio', t(30), { yearTo: 1992 });
@@ -29,5 +29,6 @@ test('conquistas e cores', () => {
   for (const x of ['s1', 'de', 'pm']) assert.ok(on.includes(x), x); assert.ok(!on.includes('fr'));
   assert.equal(new Set(p.awards.map((a) => a.id)).size, p.awards.length);
   assert.equal(colorOf('Vermelho e preto'), 'vermelho'); assert.equal(colorOf('verde acetinado'), 'verde'); assert.equal(colorOf('prateado'), 'cinzento'); assert.equal(colorOf(''), null);
+  assert.equal(colorOf('matte red'), 'vermelho'); assert.equal(colorOf('dark grey'), 'cinzento'); assert.equal(colorToEnglish('azul escuro'), 'dark blue'); assert.equal(colorToEnglish('Vermelho e preto'), 'red and black'); assert.equal(colorToEnglish('dark blue'), 'dark blue');
   assert.equal(play([], t(28)).xp, 0);
 });

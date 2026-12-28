@@ -4,11 +4,11 @@ const pool = []; let n = 0;
 function spawn() {
   const w = { worker: new Worker(new URL('./detect.worker.js', import.meta.url), { type: 'module' }), jobs: new Map() };
   w.worker.onmessage = ({ data }) => { const j = w.jobs.get(data.id); w.jobs.delete(data.id); data.error ? j?.no(new Error(data.error)) : j?.ok(data.out); };
-  w.worker.onerror = () => { for (const j of w.jobs.values()) j.no(new Error('O detetor não arrancou')); w.jobs.clear(); const i = pool.indexOf(w); if (i >= 0) pool.splice(i, 1); };
+  w.worker.onerror = () => { for (const j of w.jobs.values()) j.no(new Error('The detector didn’t start')); w.jobs.clear(); const i = pool.indexOf(w); if (i >= 0) pool.splice(i, 1); };
   pool.push(w); return w;
 }
 const post = (w, bmp, ms) => new Promise((ok, no) => {
-  const id = ++n, t = setTimeout(() => { w.jobs.delete(id); no(new Error('O detetor demorou demasiado')); }, ms);
+  const id = ++n, t = setTimeout(() => { w.jobs.delete(id); no(new Error('The detector took too long')); }, ms);
   w.jobs.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, no: (e) => { clearTimeout(t); no(e); } });
   w.worker.postMessage({ id, bmp }, bmp ? [bmp] : []);
 });

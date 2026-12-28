@@ -9,7 +9,7 @@ const tx = async (store, mode, fn) => {
   const db = await open();
   return new Promise((ok, no) => {
     const t = db.transaction(store, mode), r = fn(t.objectStore(store));
-    t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error || new Error('Falha ao guardar'));
+    t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error || new Error('Couldn’t save'));
   });
 };
 export const all = (s) => tx(s, 'readonly', (o) => o.getAll());
@@ -50,14 +50,14 @@ export async function importAll(file) {
   let buf = '', head = false, n = 0, bad = 0;
   const line = async (l) => {
     if (!l.trim()) return;
-    let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('Este ficheiro não é uma cópia do CarScan.'); bad++; return; }
-    if (!head) { if (x?.app !== 'carscan') throw new Error('Este ficheiro não é uma cópia do CarScan.'); head = true; return; }
+    let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('This file isn’t a CarScan backup.'); bad++; return; }
+    if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a CarScan backup.'); head = true; return; }
     const photo = toBlob(x.photo);
     if (!photo || !text(x.id)) { bad++; return; }
     if (x.store === 'pending') { await put('pending', { id: text(x.id), at: num(x.at), photo }); return; }
     if (!text(x.key) || !text(x.make) || !text(x.model)) { bad++; return; }
     const f = { id: text(x.id), at: num(x.at), photo };
-    for (const k of ['key', 'make', 'model', 'generation', 'version', 'color', 'fuel', 'body']) f[k] = text(x[k], 160);
+    for (const k of ['key', 'make', 'model', 'generation', 'version', 'color', 'fuel', 'body', 'lang']) f[k] = text(x[k], 160);
     f.engines = text(x.engines, 400);
     for (const k of ['yearFrom', 'yearTo', 'powerMin', 'powerMax', 'priceMin', 'priceMax', 'priceAt', 'aiRarity', 'confidence']) f[k] = num(x[k]);
     f.doubt = text(x.doubt, 200); f.needs = !!x.needs;
@@ -70,6 +70,6 @@ export async function importAll(file) {
     let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); await line(l); }
   }
   await line(buf);
-  if (!head) throw new Error('O ficheiro está vazio.');
+  if (!head) throw new Error('The file is empty.');
   return { n, bad };
 }

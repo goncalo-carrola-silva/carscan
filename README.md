@@ -1,42 +1,41 @@
 # CarScan
 
-App pessoal para fotografar carros na rua e estacioná-los no teu stand.
-Instala-se no Android a partir do Chrome e não precisa de servidor.
+A personal app to photograph cars on the street and park them in your own showroom.
+It installs on Android from Chrome and needs no server.
 
-## O que faz
+## What it does
 
-- Fotografa o carro com uma moldura e tapa caras **no telemóvel**, antes de guardar ou enviar.
-- Identifica o modelo com o Gemini. Mostra primeiro o modelo e preenche a ficha em segundo plano.
-- Guarda uma ficha com ano, preço estimado, cor, raridade e potência.
-- Mostra cada carro num cenário da cor da pintura.
-- Tem pontos, níveis, missões semanais, conquistas e cartas que sobem de Bronze a Diamante.
-- Mostra o progresso num parque com um piso por marca.
-- Funciona sem internet: as fotos ficam em fila para identificar mais tarde.
+- Takes a photo inside a parking-bay frame and hides faces **on the phone**, before saving or sending. Number plates stay visible.
+- Identifies the model with Gemini. It shows the model first and fills in the details in the background.
+- Keeps a sheet for each car: year, estimated price, colour, rarity and power.
+- Has points, levels, weekly missions, achievements and cards that go from Bronze to Diamond.
+- Shows your progress in a car park with one floor per brand.
+- Works offline: photos wait in a queue to be identified later.
 
-## Regras do jogo
+## Rules of the game
 
-- Cada modelo é uma só carta. Gerações e versões não contam à parte; as versões dão um selo.
-- A raridade mede a dificuldade de encontrar o carro em Portugal, não o preço.
-- Com 30 anos ou mais, o carro é clássico e pelo menos Raro.
-- A carta fica com a raridade mais alta que já apanhaste.
-- A segunda opinião só é sugerida abaixo dos 90% de certeza, mas pode sempre ser pedida.
+- Each model is a single card. Generations and versions don't count separately; versions add a badge.
+- Rarity measures how hard a car is to find in Portugal, not its price.
+- Cars 30 years old or more are classics and at least Rare.
+- A card keeps the highest rarity you have caught.
+- A second opinion is only suggested below 90% confidence, but you can always ask for one.
 
-## Dados e chave
+## Data and key
 
-Fotos, garagem e chave do Gemini ficam só no telemóvel. **Nunca ponhas a chave neste repositório.**
-A cópia de segurança (Definições) inclui as fotos, mas não a chave.
+Photos, showroom and Gemini key stay on the phone. **Never put the key in this repository.**
+The backup (Settings) includes the photos, but not the key.
 
-## Desenvolvimento
+## Development
 
-Não há compilação. Para experimentar: `python3 -m http.server` nesta pasta. Testes das regras: `npm test`.
+There is no build step. To try it: `python3 -m http.server` in this folder. Rule tests: `npm test`.
 
-- `js/catalog.js`: marcas, modelos e raridade. É aqui que se acrescentam carros.
-- `js/match.js`: ligação ao catálogo, dúvida e raridade.
-- `js/game.js`: pontos, missões e conquistas, calculados a partir dos scans.
-- `sw.js`: muda `VERSION` a cada publicação, para o telemóvel receber a atualização.
+- `js/catalog.js`: brands, models and rarity. Add cars here. Saved cars use the original Portuguese model names as keys, so don't rename existing entries.
+- `js/match.js`: catalogue matching, confidence and rarity.
+- `js/game.js`: points, missions and achievements, worked out from the scans.
+- `sw.js`: change `VERSION` on every release so phones get the update.
 
-## Componentes de terceiros
+## Third-party components
 
-- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), em `vendor/ort`
-- Detetor de caras [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT), em `models/faces.onnx`
-- Tipo de letra [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL), em `fonts`
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), in `vendor/ort`
+- [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) face detector (MIT), in `models/faces.onnx`
+- [Archivo](https://github.com/Omnibus-Type/Archivo) typeface (OFL), in `fonts`

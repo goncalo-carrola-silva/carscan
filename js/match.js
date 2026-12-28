@@ -73,8 +73,8 @@ export function guesses(list, limit = 3) {
 export const SURE = 90;
 export function doubt(list) {
   const a = list?.[0];
-  if (!a) return 'A IA não reconheceu nenhum carro.';
-  return a.confidence >= SURE ? '' : `A IA só tem ${+a.confidence || 0}% de certeza.`;
+  if (!a) return 'The AI didn’t recognise any car.';
+  return a.confidence >= SURE ? '' : `The AI is only ${+a.confidence || 0}% sure.`;
 }
 
 // Clássico: 30 anos ou mais, a contar do ano mais recente possível.

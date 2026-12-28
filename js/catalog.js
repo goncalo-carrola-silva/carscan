@@ -68,18 +68,22 @@ Volvo: XC40 [ex40] u1; C40 [ec40] u2; XC60 u1; XC90 u2; EX30 u1; EX90 u4; V40 h1
 export const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/\+/g, ' plus ').replace(/[^a-z0-9]+/g, ' ').trim();
 
+// As chaves guardadas usam os nomes portugueses, por isso só muda o nome que se mostra
+const ENGLISH = { 'Mini clássico': 'Classic Mini', Carocha: 'Classic Beetle', 'Pão de Forma': 'Classic Bus', Pagode: 'SL Pagoda' };
+const english = (n) => ENGLISH[n] || n.replace(/^Série (\d)/, '$1 Series').replace(/^Classe ([A-Z])$/, '$1-Class');
+
 export const BRANDS = RAW.trim().split('\n').map((line) => {
   const at = line.indexOf(':');
   const make = line.slice(0, at);
   const models = line.slice(at + 1).split(';').map((t, i) => {
     const m = t.trim().match(/^(.+?)(?: \[(.+)\])? ([hsucv])([1-5])$/);
     if (!m) throw new Error('Catálogo inválido: ' + make + ' ' + t);
-    return { make, name: m[1], n: i + 1, key: norm(make) + '|' + norm(m[1]), shape: m[3], rarity: +m[4],
-      names: [m[1], ...(m[2] ? m[2].split('/') : [])].map(norm) };
+    return { make, name: english(m[1]), n: i + 1, key: norm(make) + '|' + norm(m[1]), shape: m[3], rarity: +m[4],
+      names: [m[1], english(m[1]), ...(m[2] ? m[2].split('/') : [])].map(norm).filter((x, k, l) => l.indexOf(x) === k) };
   });
   return { make, id: norm(make), models };
 });
 
 export const MODELS = BRANDS.flatMap((b) => b.models);
 export const BY_KEY = new Map(MODELS.map((m) => [m.key, m]));
-export const RARITY = ['', 'Comum', 'Incomum', 'Raro', 'Épico', 'Lendário'];
+export const RARITY = ['', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, BRANDS } from '../js/catalog.js';
+import { MODELS, BRANDS, norm } from '../js/catalog.js';
 import { findModel, guesses, doubt, isClassic, rarityOf, toCards, keyOf } from '../js/match.js';
 
 test('catálogo sem repetidos nem nomes ambíguos', () => {
@@ -16,7 +16,7 @@ test('catálogo sem repetidos nem nomes ambíguos', () => {
 const CASES = [
   ['Lamborghini', 'Huracán STO', 2024, 'Huracán'], ['Ferrari', 'Roma Spider', 2024, 'Roma'], ['Ford', 'GT', 2022, 'GT'],
   ['Porsche', 'Cayman S', 2012, 'Cayman'], ['Porsche', '718 Cayman GT4', 2022, 'Cayman'], ['Porsche', '911 Turbo S', 2020, '911'],
-  ['BMW', '320d', 2018, 'Série 3'], ['BMW', '3 Series', 2018, 'Série 3'], ['BMW', 'M3', 2018, 'Série 3'], ['BMW', 'Série 5 Touring', 2018, 'Série 5'], ['BMW', '2002 tii', 1974, '2002'],
+  ['BMW', '320d', 2018, 'Série 3'], ['BMW', '3 Series', 2018, 'Série 3'], ['BMW', 'M3', 2018, 'Série 3'], ['Volkswagen', 'Classic Beetle', 0, 'Carocha'], ['Mercedes-Benz', 'E-Class', 2020, 'Classe E'], ['BMW', 'Série 5 Touring', 2018, 'Série 5'], ['BMW', '2002 tii', 1974, '2002'],
   ['Mercedes', 'C 220 d', 2018, 'Classe C'], ['Mercedes-Benz', 'A-Class', 2020, 'Classe A'], ['Mercedes-Benz', 'Classe A Sedan', 2020, 'Classe A'], ['Mercedes-Benz', 'Classe CLA', 2020, 'CLA'], ['Mercedes-AMG', 'GT', 2020, 'AMG GT'], ['Mercedes-Benz', 'GLC Coupé', 2021, 'GLC'],
   ['Volkswagen', 'Beetle', 1975, 'Carocha'], ['Volkswagen', 'Beetle', 2015, 'New Beetle'], ['Volkswagen', 'Fusca', 1970, 'Carocha'], ['Volkswagen', 'Transporter T2', 1975, 'Pão de Forma'], ['Volkswagen', 'Transporter', 2015, 'Transporter'],
   ['VW', 'e-Golf', 2019, 'Golf'], ['Austin', 'Mini', 1978, 'Mini clássico'], ['Mini', 'Cooper S', 2018, 'Mini'], ['Mini', 'Countryman', 2018, 'Countryman'], ['Rover', 'Mini', 1995, 'Mini clássico'],
@@ -28,7 +28,7 @@ const CASES = [
   ['Fiat', '500X', 2020, '500X'], ['Fiat', '500e', 2022, '500'], ['Mercedes-Benz', 'Stuttgart', 1930, null], ['Renault', 'TreZor', 2016, null], ['Hyundai', 'N Vision 74', 2023, null], ['Citroën', 'C3-XR', 2020, 'C3'],
 ];
 test('respostas da IA caem na carta certa', () => {
-  for (const [make, model, y, want] of CASES) assert.equal(findModel(make, model, y)?.name ?? null, want, `${make} ${model}`);
+  for (const [make, model, y, want] of CASES) assert.equal(findModel(make, model, y)?.key.split('|')[1] ?? null, want && norm(want), `${make} ${model}`);
 });
 
 test('regra da segunda opinião', () => {
@@ -36,7 +36,7 @@ test('regra da segunda opinião', () => {
   assert.equal(doubt(g('Renault', 'Clio', 90)), '');
   assert.equal(doubt(g('Renault', 'TreZor', 95)), '');
   assert.match(doubt(g('Renault', 'Clio', 89)), /89%/);
-  assert.match(doubt([]), /nenhum/);
+  assert.match(doubt([]), /any car/);
   assert.equal(guesses([{ make: 'VW', model: 'Golf' }, { make: 'Volkswagen', model: 'Golf GTI' }, { make: 'VW', model: 'Polo' }]).length, 2);
 });
 

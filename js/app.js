@@ -493,10 +493,11 @@ function profile() {
 function editProfile() {
   const old = getProfile(), me = turn; let av = old ? old.avatar : 0, own = typeof av === 'string' ? av : '';
   scrollTo(0, 0);
-  view.innerHTML = top(old ? 'Edit profile' : 'Create your profile', '') + `<form id="pf" class="body" style="padding-bottom:32px"><label>Name<input id="nm" maxlength="24" autocomplete="nickname" value="${esc(old?.name)}"></label><fieldset class="pickav" role="radiogroup"><legend>Avatar</legend></fieldset><button type="button" id="ph" class="btn">Use my own photo</button><input id="pic" type="file" accept="image/*" hidden><p class="mut" style="margin-top:12px">Your profile stays on this phone and goes into the backup.</p><div class="stack"><button class="btn y big">Save profile</button><button type="button" id="no" class="btn quiet">Cancel</button></div></form>`;
+  view.innerHTML = top(old ? 'Edit profile' : 'Create your profile', '') + `<form id="pf" class="body" style="padding-bottom:0"><label>Name<input id="nm" maxlength="24" autocomplete="nickname" value="${esc(old?.name)}"></label><button type="button" id="ph" class="btn">Use my own photo</button><div class="pickav" role="radiogroup" aria-label="Avatar"></div><input id="pic" type="file" accept="image/*" hidden><p class="mut" style="margin-top:12px">Your profile stays on this phone and goes into the backup.</p><div class="fix"><div class="two"><button type="button" id="no" class="btn">Cancel</button><button class="btn y">Save profile</button></div></div></form>`;
   const draw = () => {
-    $('.pickav').innerHTML = '<legend>Avatar</legend>' + [...(own ? [[own, 'Your photo']] : []), ...AVATARS.map((x, i) => [i, x[0]])].map(([v, t], i) => `<button type="button" role="radio" aria-checked="${v === av}" aria-label="${t}" data-a="${i}">${avatar(v)}</button>`).join('');
-    view.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { const i = +b.dataset.a; av = own ? (i ? i - 1 : own) : i; draw(); $(`[data-a="${i}"]`).focus({ preventScroll: true }); });
+    const all_ = AVATARS.map((x, i) => [i, x[0], x[3]]), sets = [['Your photo', own ? [[own, 'Your photo']] : []], ['Cars', all_.filter((x) => x[2])], ['People', all_.filter((x) => !x[2])]].filter((x) => x[1].length), list = sets.flatMap((x) => x[1]);
+    $('.pickav').innerHTML = sets.map(([t, l]) => `<h3>${t}</h3>` + l.map((x) => `<button type="button" role="radio" aria-checked="${x[0] === av}" aria-label="${x[1]}" data-a="${list.indexOf(x)}">${avatar(x[0])}</button>`).join('')).join('');
+    view.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { av = list[+b.dataset.a][0]; draw(); $(`[data-a="${b.dataset.a}"]`).focus({ preventScroll: true }); });
   };
   draw();
   const pic = $('#pic'), ph = $('#ph'); ph.onclick = () => pic.click();

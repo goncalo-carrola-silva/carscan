@@ -45,7 +45,7 @@ export async function exportAll(progress, profile) {
   for (const store of ['finds', 'pending']) {
     const rows = await all(store);
     for (const [i, row] of rows.entries()) {
-      parts.push(new Blob([JSON.stringify({ store, ...row, photo: await toData(row.photo), result: undefined, thumb: undefined }) + '\n']));
+      parts.push(new Blob([JSON.stringify({ store, ...row, photo: row.photo ? await toData(row.photo) : undefined, result: undefined, thumb: undefined }) + '\n']));
       progress?.(i + 1, rows.length);
     }
   }
@@ -61,10 +61,11 @@ export async function importAll(file) {
     let x; try { x = JSON.parse(l); } catch { if (!head) throw new Error('This file isn’t a Sunset Garage backup.'); bad++; return; }
     if (!head) { if (x?.app !== 'carscan') throw new Error('This file isn’t a Sunset Garage backup.'); head = true; profile = x.profile || null; return; }
     const photo = toBlob(x.photo);
-    if (!photo || !text(x.id)) { bad++; return; }
+    // Um scan antigo pode não ter foto: só se guarda a mais recente de cada modelo
+    if (!text(x.id) || (!photo && (x.photo || x.store === 'pending'))) { bad++; return; }
     if (x.store === 'pending') { await put('pending', { id: text(x.id), at: num(x.at), photo }); return; }
     if (!text(x.key) || !text(x.make) || !text(x.model)) { bad++; return; }
-    const f = { id: text(x.id), at: num(x.at), photo };
+    const f = { id: text(x.id), at: num(x.at), ...(photo && { photo }) };
     for (const k of ['key', 'make', 'model', 'generation', 'version', 'color', 'fuel', 'body', 'lang']) f[k] = text(x[k], 160);
     f.engines = text(x.engines, 400);
     for (const k of ['yearFrom', 'yearTo', 'powerMin', 'powerMax', 'priceMin', 'priceMax', 'priceAt', 'aiRarity', 'confidence']) f[k] = num(x[k]);

@@ -1,5 +1,6 @@
 import { BRANDS, MODELS, BY_KEY, RARITY, norm } from './catalog.js';
-import { findModel, guesses, doubt, rarityOf, toCards, keyOf, share } from './match.js';
+import { PICTURES, pictureUrl, sourceUrl } from './pictures.js';
+import { spares, findModel, guesses, doubt, rarityOf, toCards, keyOf, share } from './match.js';
 import { all, put, del, wipe, conf, exportAll, importAll } from './db.js';
 import { identify, details, listModels, DEFAULT_MODEL } from './ai.js';
 import { warmUp, findFaces, hide } from './blur.js';
@@ -36,8 +37,11 @@ async function shrink(blob, w = 360) {
 }
 const forget = (i) => { for (const k of [i, i + ':t']) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k).url); urls.delete(k); } };
 const forgetAll = () => { urls.forEach((u) => URL.revokeObjectURL(u.url)); urls.clear(); };
-// O scan que representa a carta: o mais recente entre os mais raros
-const face = (c) => c.finds.findLast((f) => rarityOf(f) === c.rarity) || c.finds.at(-1);
+// O scan que representa a carta: o que tem a foto guardada
+const face = (c) => c.finds.findLast((f) => f.photo) || c.finds.at(-1);
+// Uma foto por modelo: larga a foto dos outros scans, mas não os scans
+async function strip(f) { delete f.photo; delete f.thumb; await put('finds', f); forget(f.id); }
+async function keepOnly(f) { for (const x of finds) if (x.key === f.key && x.id !== f.id && x.photo) await strip(x).catch(() => {}); }
 
 const SHAPES = {
   h: 'M6 38c0-9 5-12 16-14L38 11c3-2 6-3 11-3h29c6 0 9 2 12 7l6 11c4 2 5 5 5 12z',
@@ -46,6 +50,12 @@ const SHAPES = {
   c: 'M2 39c0-7 6-10 24-13l18-9c5-3 9-4 14-4 11 0 19 4 28 11 14 1 20 4 20 11v4z',
   v: 'M5 38V27l12-7L31 6c2-2 5-3 9-3h58c5 0 7 3 7 7v28z' };
 const shape = (s, cls = '') => `<svg class="${cls}" viewBox="0 0 110 50" aria-hidden="true"><path d="${SHAPES[s] || SHAPES.s}"/><circle cx="26" cy="39" r="8"/><circle cx="84" cy="39" r="8"/></svg>`;
+// A imagem fixa do modelo, igual para toda a gente. Sem internet na primeira vez, fica a silhueta
+const still = (key, w) => { const u = pictureUrl(key, w), s = BY_KEY.get(key)?.shape || 's'; return u ? `<img src="${esc(u)}" data-shape="${s}" alt="" crossorigin="anonymous" loading="lazy" decoding="async" draggable="false">` : shape(s, 'ref'); };
+document.addEventListener('error', (e) => { const s = e.target.dataset?.shape; if (!s) return; if (e.target.src.includes('/500px-')) e.target.src = e.target.src.replace('/500px-', '/250px-'); else e.target.outerHTML = shape(s, 'ref'); }, true);
+const thumb = (f) => (f.photo ? `<img src="${small(f)}" alt="" loading="lazy" decoding="async" draggable="false">` : still(f.key));
+// No parque e no álbum vai sempre a imagem do modelo. Só os carros fora da lista, que não têm uma, mostram a foto
+const sticker = (c) => (c.cat ? still(c.key) : thumb(face(c)));
 const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const BACK = ic('<path d="M15 5l-7 7 7 7"/>'), CAM = ic('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.4"/>'), GRID = ic('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), GEAR = ic('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>');
 const back = (h) => `<a class="ico" href="#${h}" aria-label="Back">${BACK}</a>`;
@@ -70,7 +80,7 @@ const hp = (cv) => Math.round(cv * 0.98632);
 const years = (f) => (!f.yearFrom ? '' : f.yearTo >= new Date().getFullYear() ? f.yearFrom + '+' : f.yearFrom === f.yearTo ? String(f.yearTo) : `${f.yearFrom}–${String(f.yearTo).slice(f.yearFrom.toString().slice(0, 2) === f.yearTo.toString().slice(0, 2) ? 2 : 0)}`);
 const factsRow = (f, r) => [[f.powerMax ? `${hp(f.powerMax)} hp` : '', f.powerMin === f.powerMax ? 'power' : 'max power'], [years(f), 'year'], [RARITY[r], 'rarity']].filter((x) => x[0]).map(([a, b]) => `<div><b>${esc(a)}</b><span>${b}</span></div>`).join('');
 const chips = (c) => c.versions.slice(0, 2).map((v) => `<span class="chip v">${esc(v)}</span>`).join('') + (c.classic ? '<span class="chip">Classic</span>' : '') + `<span class="chip ${tierClass(c)}">${tierOf(c.finds.length).name}${c.finds.length > 1 ? ' ×' + c.finds.length : ''}</span>`;
-const carImg = (f, alt) => `<img src="${src(f)}" alt="${esc(alt)}" draggable="false">`;
+const carImg = (f, alt) => (f.photo ? `<img src="${src(f)}" alt="${esc(alt)}" draggable="false">` : still(f.key, 500));
 const tierClass = (c) => 't' + tierOf(c.finds.length).i;
 const pct = (a, b) => Math.min(100, a / b * 100) + '%';
 const badge = () => { const p = getProfile(); return `<a class="lv" href="#perfil" aria-label="${p ? `${esc(p.name)}, level ${game.level}, ${game.title}. Open your profile` : 'Create your profile'}">${avatar(p ? p.avatar : 0)}<span class="tx"><b>${esc(p?.name || 'Create your profile')}</b><small>Level ${game.level}, ${game.title}</small><i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></span></a>`; };
@@ -83,7 +93,7 @@ function home() {
   const quest = game.missions.filter((m) => !m.done).sort((a, b) => b.n / b.goal - a.n / a.goal)[0], unsaved = finds.filter((f) => f.at > (+conf.get('backup') || 0)).length;
   const [to, text, side] = !conf.get('key') ? ['definicoes', 'Gemini key missing', 'Add'] : pending.length ? ['fila', `${many(pending.length, 'photo', 'photos')} to identify`, 'View'] : unsaved >= 15 ? ['definicoes', `${unsaved} scans not backed up`, 'Save'] : quest ? ['jogo', quest.text, `${quest.n}/${quest.goal}`] : ['jogo', 'All missions done this week', ''];
   const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, park_ = cards.filter((c) => c.cat).length, done = game.missions.filter((m) => m.done).length, won = game.awards.filter((a) => a.done).length;
-  const last = [...cards].sort((a, b) => b.last - a.last).slice(0, 3);
+  const last = cards.filter((c) => face(c).photo).sort((a, b) => b.last - a.last).slice(0, 3);
   const spot = (href, title, sub, art) => `<a class="spot" href="#${href}"><div class="art">${art}</div><b>${title}</b><span>${sub}</span></a>`;
   view.innerHTML = `<section class="stage home">${BG}<div class="bar">${badge()}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><h1 class="name">Sunset <span>Garage</span></h1>
     <a class="btn catch big" href="#scan">${CAM}Catch a car</a>
@@ -106,7 +116,7 @@ function garage() {
     const st = $('.stage'); horizon(st); return;
   }
   const list = [...cards].sort((a, b) => b.last - a.last); let i = Math.max(0, list.findIndex((c) => c.key === current));
-  view.innerHTML = `<section class="stage" aria-roledescription="carousel">${BG}${bar(many(cards.length, 'car in the showroom', 'cars in the showroom'))}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => { const f = face(c); return `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}"><img src="${small(f)}" alt="" loading="lazy" decoding="async"></button>`; }).join('')}</div>${shoot}</section>`;
+  view.innerHTML = `<section class="stage" aria-roledescription="carousel">${BG}${bar(many(cards.length, 'car in the showroom', 'cars in the showroom'))}<div class="make"></div><h1 class="name"></h1><button class="car"></button><div class="facts"></div><div class="strip">${list.map((c, n) => `<button data-n="${n}" aria-label="${esc(makeOf(c) + ' ' + nameOf(c))}">${thumb(face(c))}</button>`).join('')}</div>${shoot}</section>`;
   const st = $('.stage'), car = $('.car'), thumbs = [...view.querySelectorAll('[data-n]')];
   const show = (n, dir) => {
     if (n < 0 || n >= list.length) return;
@@ -135,7 +145,7 @@ function rarityPage(arg) {
   const r = +arg; if (!RARITY[r]) return go('parque');
   const list = ofRarity(r), since = (c) => Math.min(...c.finds.map((f) => f.at));
   const got = [...list.filter((x) => x.c).map((x) => x.c), ...cards.filter((c) => !c.cat && c.rarity === r)].map((c) => ({ c, at: since(c) })).sort((x, y) => x.at - y.at), left = list.filter((x) => !x.c);
-  view.innerHTML = top(RARITY[r], 'parque', tally(list.length - left.length, list.length)) + `<div class="body k${r}"><h2 style="margin-top:0">Caught</h2>${got.length ? `<p class="mut">By date of the first catch, oldest first.</p><div class="rows">${got.map(({ c, at }) => `<a href="${link(c)}"><img src="${small(face(c))}" alt="" loading="lazy" decoding="async"><span><b>${esc(full(makeOf(c), nameOf(c)))}</b><small>${date(at)}${c.cat ? '' : ', off the list'}</small></span>${STAR.replace('"star"', '"star on"')}</a>`).join('')}</div>` : '<p class="mut">None yet. The first one goes here.</p>'}
+  view.innerHTML = top(RARITY[r], 'parque', tally(list.length - left.length, list.length)) + `<div class="body k${r}"><h2 style="margin-top:0">Caught</h2>${got.length ? `<p class="mut">By date of the first catch, oldest first.</p><div class="rows">${got.map(({ c, at }) => `<a href="${link(c)}">${sticker(c)}<span><b>${esc(full(makeOf(c), nameOf(c)))}</b><small>${date(at)}${c.cat ? '' : ', off the list'}</small></span>${STAR.replace('"star"', '"star on"')}</a>`).join('')}</div>` : '<p class="mut">None yet. The first one goes here.</p>'}
     ${left.length ? `<h2>Still to find <small>${left.length}</small></h2><div class="rows miss">${left.map(({ m }) => `<a href="#piso/${encodeURIComponent(m.key.split('|')[0])}"><span class="im">${shape(m.shape)}</span><span><b>${esc(full(m.make, m.name))}</b></span></a>`).join('')}</div>` : ''}</div>${dock}`;
 }
 function park() {
@@ -149,7 +159,7 @@ function park() {
     (extra.length ? `<h2>Off the list</h2><p class="mut">Special finds with no reserved spot.</p><div class="bays">${extra.map((c) => bay(c)).join('')}</div>` : '') + `</div>${dock}`;
   view.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { conf.set('floors', b.dataset.s); park(); });
 }
-const bay = (c, sub = true) => { const f = face(c); return `<a class="bay has" href="${link(c)}"><img class="${tierClass(c)}" src="${small(f)}" alt="" loading="lazy" decoding="async">${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`; };
+const bay = (c, sub = true) => `<a class="bay has ${tierClass(c)}" href="${link(c)}">${thumb(face(c))}${sub && !c.cat ? `<small>${esc(makeOf(c))}</small>` : ''}${esc(nameOf(c))}</a>`;
 /* ---------- A caderneta: uma folha por marca ---------- */
 const STAR = '<svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.600l2.900 6 6.500.9-4.700 4.600 1.100 6.500L12 17.500l-5.800 3.100 1.100-6.500L2.600 9.500l6.500-.9z"/></svg>';
 // Índice das marcas, por cima da folha
@@ -177,7 +187,7 @@ function leaf(bid) {
   // Um clássico ou uma versão especial pode ter subido a raridade do carro apanhado
   const slots = [...b.models.map((m) => ({ c: map.get(m.key), name: m.name, shape: m.shape, r: map.get(m.key)?.rarity || m.rarity })), ...extra.map((c) => ({ c, name: nameOf(c), r: c.rarity }))];
   const n = b.models.filter((m) => map.has(m.key)).length, rs = [1, 2, 3, 4, 5].filter((r) => slots.some((s) => s.r === r));
-  const inner = (s) => `<span class="im">${s.c ? `<img src="${small(face(s.c))}" alt="" loading="lazy" decoding="async" draggable="false">` : shape(s.shape)}</span>${STAR}<b>${esc(s.name)}</b>`;
+  const inner = (s) => `<span class="im">${s.c ? sticker(s.c) : shape(s.shape)}</span>${STAR}<b>${esc(s.name)}</b>`;
   view.innerHTML = `<section class="album"><div class="bar">${back('parque')}<button class="jump" id="jump" aria-haspopup="dialog" aria-label="Page ${k + 1} of ${BRANDS.length}. Go to a brand">Page ${k + 1} of ${BRANDS.length}${BACK}</button><span class="sp"></span><a class="ico" href="#scan" aria-label="Catch a car">${CAM}</a></div>
     <div class="leaf ${flip}"><div class="t"><h1>${esc(b.make)}</h1><div class="n" aria-label="${n} of ${b.models.length} caught, ${share(n, b.models.length)}">${tally(n, b.models.length)}</div></div>
     <ul class="key" aria-label="Frame colours">${rs.map((r) => `<li class="k${r}"><i></i>${RARITY[r]}</li>`).join('')}</ul>
@@ -373,7 +383,7 @@ async function save(p, m, d, why) {
   const f = { id: p.id, at: p.at, photo: p.photo, ...m, ...facts({ ...d, ...clean(full_), color: d?.color || full_?.color }), confidence: pos(d?.confidence), doubt: why, needs: !full_, lang: 'en', thumb: await shrink(p.photo).catch(() => null) };
   const before = cards.find((c) => c.key === f.key), was = before?.rarity || 0, vers = before?.versions.length || 0, old = game, oldTier = before ? tierOf(before.finds.length).i : 0;
   try { await put('finds', f); await del('pending', p.id); } catch { toast('Couldn’t save. Your phone may be out of space.'); return route(); }
-  await refresh();
+  await refresh(); await keepOnly(f);
   if (f.needs) fill(f);
   if (me !== turn) return;
   const c = cards.find((x) => x.key === f.key), b = c.cat && BRANDS.find((x) => x.make === c.cat.make), n = b ? b.models.filter((x) => cards.some((y) => y.key === x.key)).length : 0, left = b ? b.models.length - n : 0;
@@ -428,17 +438,19 @@ function picker(head, done, back) {
 function card(key, fid) {
   const c = cards.find((x) => x.key === key); if (!c) return go('stand');
   document.body.classList.add('on-stage'); current = key;
-  const f = c.finds.find((x) => x.id === fid) || face(c), r = rarityOf(f), name = full(makeOf(c), nameOf(c));
+  const shown = face(c), f = c.finds.find((x) => x.id === fid) || shown, r = rarityOf(f), name = full(makeOf(c), nameOf(c));
   const rows = [['Estimated price', span(f.priceMin, f.priceMax, '€')], ['Colour', f.color], ['Generation', f.generation], ['Body', f.body], ['Years', f.yearFrom && (f.yearFrom === f.yearTo ? f.yearFrom : `${f.yearFrom}–${f.yearTo}`)], ['Power', f.powerMin && span(hp(f.powerMin), hp(f.powerMax)) + ' hp'], ['Engines', f.engines], ['Fuel', f.fuel], ['Found', date(f.at)], ['Points from this scan', String(game.log.get(f.id)?.gain ?? 0)]].filter((x) => x[1]);
-  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('stand')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Album page</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(f, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
-    (c.finds.length > 1 ? `<div class="shots">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}" aria-label="Photo from ${date(x.at)}"><img src="${small(x)}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : '') +
-    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">These are AI estimates based on the photo${f.priceAt ? `, made on ${date(f.priceAt)}` : ''}. The price is for a typical used one in Portugal, not for this exact car.</p><div class="stack"><div class="two"><button id="swap" class="btn w">Change model</button><button id="lens" class="btn">2nd opinion</button></div><button id="edit" class="btn">Edit details</button><button id="est" class="btn">${f.priceMin ? 'Estimate again' : 'Ask the AI for details'}</button><button id="rm" class="btn quiet danger">Delete this scan</button></div></div>`;
+  view.innerHTML = `<section class="stage card">${BG}<div class="bar">${back('stand')}<span class="sp"></span>${c.cat ? `<a class="pill" href="#piso/${encodeURIComponent(norm(c.cat.make))}">Album page</a>` : ''}</div><div class="make">${esc(makeOf(c))}${chips(c)}</div><h1 class="name">${esc(nameOf(c))}</h1><div class="car ${tierClass(c)}" style="cursor:default">${carImg(shown, name)}</div><div class="facts">${factsRow(f, r)}</div></section><div class="sheet">` +
+    (c.finds.length > 1 ? `<div class="shots" role="group" aria-label="Your scans of this model">${c.finds.toReversed().map((x) => `<button data-f="${x.id}" aria-pressed="${x === f}">${date(x.at)}</button>`).join('')}</div>` : '') +
+    `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="mut">These are AI estimates${f.priceAt ? `, made on ${date(f.priceAt)}` : ''}. The price is for a typical used one in Portugal, not for this exact car.</p><div class="stack"><div class="two"><button id="swap" class="btn w">Change model</button><button id="lens" class="btn"${f.photo ? '' : ' disabled'}>2nd opinion</button></div><button id="edit" class="btn">Edit details</button><button id="est" class="btn">${f.priceMin ? 'Estimate again' : 'Ask the AI for details'}</button><button id="rm" class="btn quiet danger">Delete this scan</button></div></div>`;
   const st = $('.stage'); fit($('.name')); horizon(st);
   view.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => card(key, b.dataset.f));
   $('#edit').onclick = () => edit(f); $('#lens').onclick = () => second(f); $('#swap').onclick = () => swap(f, () => card(key, f.id));
   $('#est').onclick = async (e) => {
     const me = turn; e.target.disabled = true; e.target.textContent = 'Asking…';
-    try { Object.assign(f, facts(await details(f.make, f.model, f.photo))); await put('finds', f); await refresh(); toast('Details updated.'); } catch (x) { toast(x.message); }
+    try { const d = await details(f.make, f.model, f.photo);
+      // Sem a foto deste scan, a IA não pode rever o que se viu nela
+      Object.assign(f, facts(f.photo ? d : { ...d, ...clean({ color: f.color, version: f.version, generation: f.generation, year_from: f.yearFrom, year_to: f.yearTo }) })); await put('finds', f); await refresh(); toast('Details updated.'); } catch (x) { toast(x.message); }
     if (me === turn) card(key, f.id);
   };
   let armed; $('#rm').onclick = async (e) => {
@@ -451,7 +463,7 @@ function swap(f, back_) {
   picker(top('Change model', link(f).slice(1)) + '<div class="body" style="padding-bottom:32px">', async (m) => {
     // Os dados antigos eram de outro carro: guarda só a cor e pede uma ficha nova
     Object.assign(f, facts({ color: f.color }), m, { confidence: 0, needs: true });
-    await put('finds', f); await refresh(); history.replaceState(null, '', link(f)); card(f.key, f.id); toast('Model changed. Fetching the new details.'); fill(f);
+    await put('finds', f); await refresh(); if (f.photo) await keepOnly(f); history.replaceState(null, '', link(f)); card(f.key, f.id); toast('Model changed. Fetching the new details.'); fill(f);
   }, back_);
 }
 function edit(f) {
@@ -475,7 +487,7 @@ function profile() {
   const brands = new Set(cards.map((c) => c.key.split('|')[0])).size, best = [...cards].sort((a, b) => b.rarity - a.rarity || b.last - a.last)[0], first = finds.at(-1), won = game.awards.filter((a) => a.done).length;
   const rows = [['Points', eur(game.xp)], ['Cars', cards.length], ['Brands', brands], ['Classics', cards.filter((c) => c.classic).length], ['Scans', finds.length], ['Achievements', `${won} of ${game.awards.length}`], ['First scan', first && date(first.at)]].filter((x) => x[1] !== undefined);
   view.innerHTML = `<header class="head"><div class="bar">${back('')}<span class="sp"></span><a class="ico" href="#definicoes" aria-label="Settings">${GEAR}</a></div><div class="me">${avatar(p.avatar)}<div><h1>${esc(p.name)}</h1><p>Level ${game.level}, ${game.title}</p></div></div><div class="xp"><i style="--v:${pct(game.xp - game.from, game.to - game.from)}"></i></div><p class="xpt"><span>${eur(game.xp)} points</span><span>${eur(game.to - game.xp)} to level ${game.level + 1}</span></p></header>
-    <div class="body"><dl class="stats">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${best ? `<h2>Rarest find</h2><div class="bays" style="grid-template-columns:1fr">${bay(best).replace('</a>', `<small>${RARITY[best.rarity]}</small></a>`)}</div>` : ''}<div class="stack"><button id="ed" class="btn">Edit profile</button></div></div>${dock}`;
+    <div class="body"><dl class="stats">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${best ? `<h2>Rarest find</h2><div class="bays best">${bay(best).replace('</a>', `<small>${RARITY[best.rarity]}</small></a>`)}</div>` : ''}<div class="stack"><button id="ed" class="btn">Edit profile</button></div></div>${dock}`;
   $('#ed').onclick = editProfile;
 }
 function editProfile() {
@@ -518,8 +530,8 @@ function settings() {
   view.innerHTML = top('Settings', '') +
     `<div class="body" style="padding-bottom:32px"><h2 style="margin-top:0">Gemini key</h2><p>Create a free key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>, with no card attached. It stays on this phone and is never included in the backup.</p><label>Key<input id="key" type="password" autocomplete="off" spellcheck="false" value="${esc(key)}"></label><label>AI model<select id="model"><option>${esc(model)}</option></select></label><button id="check" class="btn y">Check and save</button>
     <h2>Backup</h2><p>Your showroom lives only on this phone. Save a copy now and then, for example in Google Drive.</p><p class="mut">${b ? 'Last backup: ' + date(b) : 'No backup yet.'}</p><div class="stack"><button id="exp" class="btn k"${finds.length + pending.length ? '' : ' disabled'}>Save backup</button><button id="imp" class="btn">Restore from a backup</button><input id="file" type="file" hidden></div>
-    <h2>Privacy</h2><p>Faces are hidden on your phone, before the photo is saved or sent. Number plates stay visible. The photo goes to Google, which may use it to improve its products on the free plan.</p><label style="display:flex;align-items:center;gap:12px;font-size:17px;color:inherit"><input id="rev" type="checkbox" style="width:26px;min-height:26px;flex:none"${conf.get('review') ? ' checked' : ''}>Review each photo before sending it (slower)</label><p id="det" class="mut">Checking the face detector…</p>${speed()}
-    <h2>Help</h2><div class="stack"><a class="btn" href="#welcome">Open the welcome guide</a><a class="btn" href="#check">Check this phone</a></div>
+    <h2>Privacy</h2><p>Faces are hidden on your phone, before the photo is saved or sent. Number plates stay visible. The photo goes to Google, which may use it to improve its products on the free plan.</p><p>The album pictures come from Wikimedia Commons. Your photos are never sent there.</p><label style="display:flex;align-items:center;gap:12px;font-size:17px;color:inherit"><input id="rev" type="checkbox" style="width:26px;min-height:26px;flex:none"${conf.get('review') ? ' checked' : ''}>Review each photo before sending it (slower)</label><p id="det" class="mut">Checking the face detector…</p>${speed()}
+    <h2>Help</h2><div class="stack"><a class="btn" href="#welcome">Open the welcome guide</a><a class="btn" href="#check">Check this phone</a><a class="btn" href="#credits">Picture credits</a></div>
     <h2>Delete</h2><button id="wipe" class="btn danger">Delete all cars</button></div>`;
   $('#rev').onchange = (e) => conf.set('review', e.target.checked ? '1' : '');
   $('#model').onchange = (e) => conf.set('model', e.target.value);
@@ -605,6 +617,11 @@ function welcome(arg) {
   $('#go').onclick = check; $('#kf').onsubmit = (e) => { e.preventDefault(); check(); };
 }
 
+/* ---------- Créditos das imagens do álbum ---------- */
+function credits() {
+  view.innerHTML = top('Picture credits', 'definicoes') + `<div class="body" style="padding-bottom:32px"><p>The album pictures come from Wikimedia Commons, resized and cropped to fit. Tap a model to see the original and its licence.</p>${BRANDS.map((b) => `<h2>${esc(b.make)}</h2><ul class="cred">${b.models.map((m) => { const p = PICTURES.get(m.key); return `<li><a href="${esc(sourceUrl(m.key))}" target="_blank" rel="noreferrer">${esc(m.name)}</a><span>${esc(p.author || 'Author on the source page')}, ${esc(p.license)}</span></li>`; }).join('')}</ul>`).join('')}</div>`;
+}
+
 /* ---------- Verificação do telemóvel ---------- */
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Took too long')), ms))]);
 const blank = (w, h) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'); g.fillStyle = '#888'; g.fillRect(0, 0, w, h); return c; };
@@ -654,7 +671,7 @@ function route() {
   turn++; stopCam(); document.body.classList.remove('on-stage');
   let [page, arg] = location.hash.slice(1).split('/'); try { arg = decodeURIComponent(arg || ''); } catch { arg = ''; }
   if (!page && isNew()) return location.replace('#welcome/' + (conf.get('step') || 'hello'));
-  ({ welcome: () => welcome(arg), check: checkPage, parque: park, caderneta: park, raridade: () => rarityPage(arg), piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
+  ({ welcome: () => welcome(arg), check: checkPage, credits, parque: park, caderneta: park, raridade: () => rarityPage(arg), piso: () => leaf(arg), marca: () => leaf(arg), fila: queue, jogo: gamePage, perfil: profile, conquistas: gamePage, stand: garage, scan, foto: () => photo(arg), carro: () => card(arg), carta: () => card(arg), definicoes: settings }[page] || home)();
   scrollTo(0, 0);
   if (page === 'conquistas') $('#aw')?.scrollIntoView();
 }
@@ -668,10 +685,14 @@ const start = () => setTimeout(async () => {
 }, 800);
 // Trabalho de fundo: miniaturas em falta, restos de versões antigas e fichas por preencher
 async function tidy() {
-  for (const f of [...finds]) if (!f.thumb || 'cut' in f) { delete f.cut; delete f.tint; delete f.cutTried; delete f.usePhoto; f.thumb ||= await shrink(f.photo).catch(() => null); await put('finds', f).catch(() => {}); }
+  // Uma só foto por modelo, também para o que já cá estava ou veio de uma cópia antiga
+  for (const f of spares(finds)) await strip(f).catch(() => {});
+  for (const f of [...finds]) if ((f.photo && !f.thumb) || 'cut' in f) { delete f.cut; delete f.tint; delete f.cutTried; delete f.usePhoto; if (f.photo) f.thumb ||= await shrink(f.photo).catch(() => null); await put('finds', f).catch(() => {}); }
   // Scans da versão portuguesa: traduz a cor e pede a ficha outra vez, em inglês
   for (const f of [...finds]) if (f.lang !== 'en') { Object.assign(f, { lang: 'en', color: colorToEnglish(f.color), generation: '', needs: true }); await put('finds', f).catch(() => {}); }
   await refresh();
+  // Traz já as imagens dos modelos apanhados, para o álbum abrir sem internet
+  if (navigator.onLine) for (const c of cards) if (c.cat) Object.assign(new Image(), { crossOrigin: 'anonymous', src: pictureUrl(c.key) });
   if (navigator.onLine && conf.get('key')) for (const f of finds.filter((x) => x.needs).slice(0, 5)) await fill(f);
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(start, start); else start();

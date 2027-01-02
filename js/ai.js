@@ -62,7 +62,7 @@ async function frame(blob, max) {
 // Pedido curto: só o que é preciso para mostrar os palpites. A ficha vem depois, à parte.
 export const identify = async (blob) => call([data(await frame(blob, 1024)), { text: WHO }], SHORT);
 export const details = async (make, model, blob) =>
-  call([data(await frame(blob, 768)), { text: `The main car in the photo is a ${JSON.stringify(make + ' ' + model)}. Assume this is correct.\n${WHAT}\nAlso give "color", the visible colour, and "fuel_visible", the fuel only if a badge proves it, otherwise "".` }], obj({ color: S, fuel_visible: S, ...DETAILS }));
+  call([...(blob ? [data(await frame(blob, 768))] : []), { text: `The ${blob ? 'main car in the photo' : 'car'} is a ${JSON.stringify(make + ' ' + model)}. Assume this is correct.\n${WHAT}\nAlso give "color", the visible colour, and "fuel_visible", the fuel only if a badge proves it, otherwise "".${blob ? '' : ' There is no photo, so leave "color", "version" and "fuel_visible" empty.'}` }], obj({ color: S, fuel_visible: S, ...DETAILS }));
 
 export async function listModels(key) {
   let r, d;

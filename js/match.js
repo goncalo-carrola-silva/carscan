@@ -100,5 +100,13 @@ export function toCards(finds, now) {
   return [...map.values()];
 }
 
+// Só se guarda uma foto por modelo: devolve os scans cuja foto já foi substituída por uma mais recente.
+// O scan fica sempre, porque conta para os pontos e para o nível da carta.
+export function spares(finds) {
+  const best = new Map();
+  for (const f of finds) if (f.photo && !(best.get(f.key)?.at >= f.at)) best.set(f.key, f);
+  return finds.filter((f) => f.photo && best.get(f.key) !== f);
+}
+
 // Percentagem completa: nunca mostra 0% com carros apanhados nem 100% antes de estar cheio
 export const share = (n, total) => { if (!n || !total) return '0%'; if (n >= total) return '100%'; const v = n / total * 100; return (v < 10 ? Math.max(0.1, Math.floor(v * 10 + 1e-9) / 10) : Math.floor(v + 1e-9)) + '%'; };

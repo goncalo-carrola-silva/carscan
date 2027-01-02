@@ -11,7 +11,8 @@ It installs on Android and iPhone from the browser and needs no server.
 - Has points, levels, weekly missions, achievements and cards that go from Bronze to Diamond.
 - Shows your progress in a car park with one floor per brand.
 - Has a profile with your name and an avatar: a drawn one or your own photo.
-- Has an album with one page per brand and every model on it: a star marks the ones you have, and the frame colour is the rarity.
+- Has an album with one page per brand and every model on it: a star marks the ones you have, and the frame colour is the rarity. Each model you catch gets the same fixed picture of that model.
+- Keeps one photo per model, in the showroom. A new confirmed catch replaces it; older scans stay, without their photo, and still count.
 - Works offline: photos wait in a queue to be identified later.
 
 ## Rules of the game
@@ -41,12 +42,14 @@ The backup (Settings) includes the photos and your profile, but not the key.
 There is no build step. To try it: `python3 -m http.server` in this folder. Rule tests: `npm test`.
 
 - `js/catalog.js`: brands, models and rarity. Add cars here. Saved cars use the original Portuguese model names as keys, so don't rename existing entries.
+- `js/pictures.js`: the fixed album picture of each model, with licence and author. Every model in the catalogue needs one.
 - `js/match.js`: catalogue matching, confidence and rarity.
 - `js/game.js`: points, missions and achievements, worked out from the scans.
 - `sw.js`: change `VERSION` on every release so phones get the update.
 
 ## Third-party components
 
+- Album pictures: [Wikimedia Commons](https://commons.wikimedia.org), each under its own free licence (*Settings > Picture credits*). They load from Wikimedia the first time and then stay on the phone.
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), in `vendor/ort`
 - [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) face detector (MIT), in `models/faces.onnx`
 - [Archivo](https://github.com/Omnibus-Type/Archivo) typeface (OFL), in `fonts`
